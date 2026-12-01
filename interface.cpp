@@ -800,6 +800,8 @@ UI::Command UI::translate(const SDL_Event &event)
 				case SDLK_RETURN:
 				case SDLK_KP_ENTER:
 					return CMD_ENTER;
+				case SDLK_INSERT:
+					return CMD_ENTER_AUTORUN;
 				default:
 					return CMD_NONE;
 			}

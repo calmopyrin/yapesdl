@@ -197,7 +197,9 @@ void IecFakeSerial::update()
 
 	if ( !atnInLine && (oldAtnLine&ATN_HI) && !(state & IEC_STATE_ATN)) { // ATN 1 -> 0 
 
-		dataLine = DATA_LO; // device present 
+		dataLine = DATA_LO; // device present
+		// a talker lets go of the Clock line when ATN is asserted
+		clkLine = CLK_HI;
 		step = SM_WAITTIMEOUT;
 		addr = 0;
 		secondaryAddress_prev = secondaryAddress;
