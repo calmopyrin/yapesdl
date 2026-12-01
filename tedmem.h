@@ -36,7 +36,8 @@
 #define TED_CLOCK_NTSC (262*114*600)
 #define TED_REAL_CLOCK_M10      17734475
 #define TED_REAL_CLOCK_NTSC_M10 14318180
-#define TED_SOUND_CLOCK (TED_CLOCK / clockDivisor)
+// bus clock cycles per second at the frame rate the machine is paced to
+#define TED_SOUND_CLOCK ((ntscMode ? TED_CLOCK_NTSC : TED_CLOCK) / 10)
 
 #include <string.h>
 

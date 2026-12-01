@@ -454,7 +454,9 @@ void TED::setNtscMode(bool on)
 	Reset(1);
 	// FIXME - write creates a fake stale byte on the bus
 	Write(0xFF07, (ReadMem(0xFF07) & ~0x40) | (on ? 0x40 : 0));
-	setFrequency((on ? TED_CLOCK_NTSC : TED_CLOCK) / clockDivisor / 8);
+	setFrequency(TED_SOUND_CLOCK / 8);
+	if (sidCard)
+		sidCard->setFrequency(TED_SOUND_CLOCK / 2);
 	//cpuptr->Reset();
 }
 
