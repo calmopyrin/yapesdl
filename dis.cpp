@@ -36,9 +36,9 @@ static inline int bytetobin(int decnum)
 int CPU::disassemble(int pc, char *line)
 {
 	char hexstr[40], out[64];
-	int current = mem->Read(pc);
-	int next = mem->Read(pc+1);
-	int word = (mem->Read(pc+2)<<8)|next;
+	int current = getMem().Read(pc);
+	int next = getMem().Read(pc+1);
+	int word = (getMem().Read(pc+2)<<8)|next;
 	int mnetyp = ins[current].type;
 	int mnelen = typlen[mnetyp];
 	int reladdr;
@@ -106,7 +106,7 @@ void CPU::regDump(char *line, int rowcount)
 
 	if (rowcount == 0) {
 		sprintf( line, "AC:%02X,XR:%02X,YR:%02X,SP:%02X,PC:%04X,ST:%04X|NV-BCIZC\n",
-			REG_AC, REG_X, REG_Y, REG_SP, REG_PC, REG_ST);
+			REG_AC, REG_X, REG_Y, REG_SP, getPC(), REG_ST);
 	} else if (rowcount == 1) {
 		char txt[][5] = {"HI","LO"};
 		flagmask = bytetobin( REG_ST );

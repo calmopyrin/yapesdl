@@ -49,6 +49,15 @@ static unsigned int stats[256];
 CPU::CPU( MemoryHandler *memhandler, unsigned char *irqreg, unsigned char *cpustack) 
 	: mem(memhandler), irq_register(irqreg), stack(cpustack)
 {
+#if CPU_BREAKPOINTS
+	bpMap = 0;
+	memReal = memhandler;
+	watch = 0;
+	bpCount = 0;
+	bpHit = false;
+	bpHitType = bpHitAddr = bpHitValue = 0;
+	stopLoop = 0;
+#endif
 	irq_sequence = 0;
 	IRQcount = 0;
 	cpu_jammed = false;
@@ -69,7 +78,7 @@ unsigned int CPU::getcins()
 {
 	// currins is set to 0x00 when in IRQ so we have to re-fetch the opcode
 	// this is only used for debugging & co.
-	return (currins==0) ?  mem->Read((PC-1)&0xFFFF) : currins&0xFF;
+	return (currins==0) ?  getMem().Read((PC-1)&0xFFFF) : currins&0xFF;
 }
 
 void CPU::dumpState()
@@ -147,6 +156,64 @@ unsigned int CPU::getRemainingCycles()
 {
 	return remained;
 }
+
+#if CPU_BREAKPOINTS
+// While anything is armed the CPU's handler is this one; it forwards every
+// access to the machine's handler and checks the flag table. Opcode fetches
+// are the bus reads made at cycle 0, operand fetches are reads at PC.
+class CPUWatch : public MemoryHandler {
+	public:
+		CPUWatch(CPU *c) : cpu(c) {}
+		virtual void Write(unsigned int addr, unsigned char data) {
+			cpu->memReal->Write(addr, data);
+			if (cpu->bpMap[addr & 0xFFFF] & CPU::BP_WRITE)
+				cpu->bpStop(CPU::BP_WRITE, addr, data);
+		}
+		virtual unsigned char Read(unsigned int addr) {
+			const unsigned char data = cpu->memReal->Read(addr);
+			if (cpu->cycle == 0) {
+				if (cpu->bpMap[addr & 0xFFFF] & CPU::BP_EXEC)
+					cpu->bpStop(CPU::BP_EXEC, addr, data);
+			} else if (addr != cpu->PC && (cpu->bpMap[addr & 0xFFFF] & CPU::BP_READ))
+				cpu->bpStop(CPU::BP_READ, addr, data);
+			return data;
+		}
+		virtual void Reset() { cpu->memReal->Reset(); }
+	private:
+		CPU *cpu;
+};
+
+void CPU::setBreakpoint(unsigned int from, unsigned int to, unsigned int set, unsigned int clear)
+{
+	if (!bpMap) {
+		bpMap = new unsigned char[0x10000];
+		memset(bpMap, 0, 0x10000);
+	}
+	for (unsigned int a = from & 0xFFFF; a <= (to & 0xFFFF); a++) {
+		const unsigned int old = bpMap[a];
+		const unsigned int flags = (old & ~clear) | set;
+		bpMap[a] = (unsigned char) flags;
+		bpCount += (flags != 0) - (old != 0);
+	}
+	if (bpCount && !watch)
+		watch = new CPUWatch(this);
+	mem = bpCount ? (MemoryHandler *) watch : memReal;
+}
+
+// The first hit of a cycle ends the current cycle and stops the machine.
+void CPU::bpStop(unsigned int type, unsigned int addr, unsigned int value)
+{
+	if (bpHit)
+		return;
+	bpHit = true;
+	bpHitType = type;
+	bpHitAddr = addr & 0xFFFF;
+	bpHitValue = value;
+	if (stopLoop)
+		*stopLoop = 0;
+	remained = 0;
+}
+#endif
 
 inline void CPU::DoCompare(unsigned char reg, unsigned char value)
 {
@@ -885,6 +952,10 @@ void CPU::stopcycle()
 
 CPU::~CPU()
 {
+#if CPU_BREAKPOINTS
+	delete [] bpMap;
+	delete watch;
+#endif
 }
 
 // Drive CPU class overrides

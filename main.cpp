@@ -1360,6 +1360,10 @@ static void mainLoop()
 	// hook into the emulation loop if active
 	if (g_bActive) {
 		ted8360->ted_process(1);
+#if CPU_BREAKPOINTS
+		if (ted8360->cpuptr.bpHit)
+			monitorEnter(&ted8360->cpuptr);
+#endif
 		poll_events();
 		if (g_inDebug)
 			DebugInfo();
@@ -1377,6 +1381,7 @@ static void mainLoop()
 void setMainLoop(int looptype)
 {
 #ifdef __EMSCRIPTEN__
+	EM_ASM({ if (Module.onMenuChange) Module.onMenuChange($0); }, looptype ? 0 : 1);
 	emscripten_cancel_main_loop();
 	if (looptype) {
 		sound_resume();
@@ -1387,8 +1392,6 @@ void setMainLoop(int looptype)
 		uinterface->drawMenu();
 		emscripten_set_main_loop_arg((em_arg_callback_func) interfaceLoop, uinterface, 0, 1);
 	}
-	// lock browser keys with inline JS
-	EM_ASM({ document.onkeydown = KeyCheck; }, 0);
 #endif
 }
 
@@ -1478,7 +1481,7 @@ int main(int argc, char *argv[])
 #ifdef __EMSCRIPTEN__
 	printf("%s - Javascript/WASM build using Emscripten.\n", NAME);
 	printf("Type DIRECTORY (or LOAD\"$\",8 and then LIST) and press ENTER to see disk contents. Type LOAD\"filename*\",8 to load a specific file!\n");
-	printf("Or enter the menu by pressing ESC and shift+ENTER to autostart games from there.\n");
+	printf("Or enter the menu by pressing ESC and shift+ENTER (or INS) to autostart games from there.\n");
 	printf("Commodore +4 games start with uppercase, C64 ones with lowercase.\n");
 	printf("Usage:\n");
 	printf("LALT + 1-3   : set window size\n");
@@ -1498,6 +1501,7 @@ int main(int argc, char *argv[])
 	printf("PAUSE        : suspend/resume emulation\n");
 	printSpecialKeys();
 	printf("Joystick buttons are the arrow keys and left SHIFT. You can change it in the menu under 'Options...'\n");
+	EM_ASM({ if (Module.onJoyChange) Module.onJoyChange($0); }, KEYS::activejoy);
 	setMainLoop(1);
 #else
 	printSpecialKeys();

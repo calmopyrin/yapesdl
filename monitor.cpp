@@ -19,7 +19,10 @@ static struct {
 	char desc[128];
 } monCmds[] = {
 	{ "<dummy>", 0, "Dummy" },
-	//	{ "b [<address>]", MON_CMD_BREAKPOINT, "List all or set breakpoint to <address>.") },
+#if CPU_BREAKPOINTS
+	{ "b [<from> [<to>] [x|r|w]]", MON_CMD_BREAKPOINT, "List breakpoints, toggle execution breakpoint or set x/r/w flags." },
+	{ "rmb [<from> [<to>]]", MON_CMD_REMOVEBREAKPOINT, "Remove breakpoint(s) from the range or all." },
+#endif
 	{ "> [<address>] [<arg1>] [<arg2>] .. [<arg#>]", MON_CMD_CHANGEMEM, "Show/change memory from <address>." },
 	{ "c <address1> <address2> <address3>", MON_CMD_COMPAREMEM, "Compare memory between <address1> and <address2> with <address3>." },
 	{ "d [<address>]", MON_CMD_DISASS, "Disassemble (from <address>)." },
@@ -42,7 +45,6 @@ static struct {
 	{ "reset", MON_CMD_RESET, "Machine soft reset." },
 	//{ "restart", MON_CMD_RESTART, "Machine restart." },
 	//{ "savebin <filename> <from> <to>", MON_CMD_SAVEBIN, "Save binary file from address." },
-	//	{ "rmb [<address>]", MON_CMD_REMOVEBREAKPOINT, "Remove breakpoint(s) from <address> or all.") },
 	{ "sys <command>", MON_CMD_SYS, "Do OS <command>." },
 	//	{ "w <address>", MON_CMD_WATCHPOINT, "Watchpoint to <address>.") },
 	{ "?", MON_CMD_HELP, "Help" }
@@ -266,6 +268,84 @@ static void step()
 	dumpRegs();
 }
 
+#if CPU_BREAKPOINTS
+static void listBreakpoints()
+{
+	unsigned int a = 0, found = 0;
+
+	while (a < 0x10000) {
+		const unsigned int flags = cpuptr->getBreakpoint(a);
+		unsigned int end = a;
+		if (flags) {
+			while (end < 0xFFFF && cpuptr->getBreakpoint(end + 1) == flags)
+				end++;
+			printf("$%04X", a);
+			if (end != a)
+				printf("-$%04X", end);
+			printf(" %s%s%s\n", flags & CPU::BP_EXEC ? "x" : "", flags & CPU::BP_READ ? "r" : "", flags & CPU::BP_WRITE ? "w" : "");
+			found++;
+		}
+		a = end + 1;
+	}
+	if (!found)
+		printf("No breakpoints set.\n");
+}
+
+// b [<from> [<to>] [x|r|w]]: without flags the execution breakpoint is toggled
+static void setBreakpoints(vector<string> &args)
+{
+	if (args.empty()) {
+		listBreakpoints();
+		return;
+	}
+	unsigned int from = xtoi(args[0].c_str()) & 0xFFFF, to = from, flags = 0;
+
+	for (size_t i = 1; i < args.size(); i++) {
+		const char c = (char) tolower(args[i][0]);
+		if (c == 'x' || c == 'r' || c == 'w') {
+			for (const char *p = args[i].c_str(); *p; p++) {
+				switch (tolower(*p)) {
+					case 'x': flags |= CPU::BP_EXEC; break;
+					case 'r': flags |= CPU::BP_READ; break;
+					case 'w': flags |= CPU::BP_WRITE; break;
+				}
+			}
+		} else
+			to = xtoi(args[i].c_str()) & 0xFFFF;
+	}
+	if (to < from) {
+		const unsigned int t = from;
+		from = to;
+		to = t;
+	}
+	if (flags)
+		cpuptr->setBreakpoint(from, to, flags);
+	else if (cpuptr->getBreakpoint(from) & CPU::BP_EXEC)
+		cpuptr->setBreakpoint(from, to, 0, CPU::BP_EXEC);
+	else
+		cpuptr->setBreakpoint(from, to, CPU::BP_EXEC, 0);
+}
+
+static void reportBreak()
+{
+	char line[256];
+
+	switch (cpuptr->bpHitType) {
+		case CPU::BP_READ:
+			printf("Watchpoint: read $%02X from $%04X.\n", cpuptr->bpHitValue, cpuptr->bpHitAddr);
+			break;
+		case CPU::BP_WRITE:
+			printf("Watchpoint: write $%02X to $%04X.\n", cpuptr->bpHitValue, cpuptr->bpHitAddr);
+			break;
+		default:
+			printf("Breakpoint at $%04X.\n", cpuptr->bpHitAddr);
+	}
+	cpuptr->disassemble(cpuptr->getPC(), line);
+	printf("%s", line);
+	dumpRegs();
+}
+#endif
+
 static void dumpDisAss(int pc)
 {
 	unsigned short current_pc;
@@ -404,6 +484,19 @@ void executeCmd(unsigned int cmd, vector<string> &args, char *wholeLine)
 			dumpRegs();
 			break;
 
+#if CPU_BREAKPOINTS
+		case MON_CMD_BREAKPOINT:
+			setBreakpoints(args);
+			break;
+
+		case MON_CMD_REMOVEBREAKPOINT:
+			if (argCount >= 1)
+				cpuptr->setBreakpoint(argval[0], argCount >= 2 ? argval[1] : argval[0], 0);
+			else
+				cpuptr->setBreakpoint(0, 0xFFFF, 0);
+			break;
+#endif
+
 		case MON_CMD_GO:
 			if (argCount >= 1) {
 				cpuptr->setPC(argval[0]);
@@ -530,6 +623,10 @@ void monitorEnter(CPU *cpu)
 
 	printf("Welcome to the monitor!\n");
 	printf("Type ? for help!\n");
+#if CPU_BREAKPOINTS
+	if (cpuptr->bpHit)
+		reportBreak();
+#endif
 
 	do {
 		command = MON_CMD_NONE;
@@ -538,5 +635,8 @@ void monitorEnter(CPU *cpu)
 			parseLine(buffer, command);
 	} while (command != MON_CMD_EXIT);
 
+#if CPU_BREAKPOINTS
+	cpuptr->bpHit = false;
+#endif
 	g_bActive = wasActive;
 }

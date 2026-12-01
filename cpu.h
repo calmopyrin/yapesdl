@@ -11,7 +11,17 @@
 
 #include "types.h"
 #include "mem.h"
+#include <string.h>
 #include "SaveState.h"
+
+// Execution breakpoints and memory watchpoints for the monitor
+#ifndef CPU_BREAKPOINTS
+#ifdef __EMSCRIPTEN__
+#define CPU_BREAKPOINTS 0
+#else
+#define CPU_BREAKPOINTS 1
+#endif
+#endif
 
 class TED;
 
@@ -48,8 +58,23 @@ class CPU : public SaveState , public Debuggable {
 		};
 		unsigned short irqVector;
 		unsigned int nmiLevel;
+#if CPU_BREAKPOINTS
+		// after an exec hit the opcode has been fetched but the instruction not run
+		unsigned int pcBias() const { return (bpHit && bpHitType == BP_EXEC && cycle == 1) ? 1 : 0; }
+		friend class CPUWatch;
+		unsigned char *bpMap;		// BP_* flags for every address, allocated on first use
+		MemoryHandler *memReal;		// the machine's handler; mem points to it unless something is armed
+		class CPUWatch *watch;
+		unsigned int bpCount;		// addresses with any flag set
+		void bpStop(unsigned int type, unsigned int addr, unsigned int value);
+#endif
+
+#if !CPU_BREAKPOINTS
+		unsigned int pcBias() const { return 0; }
+#endif
 
 	public:
+		enum { BP_EXEC = 1, BP_READ = 2, BP_WRITE = 4 };
 		CPU(MemoryHandler *memhandler, unsigned char *irqreg, unsigned char *cpustack);
 		virtual ~CPU();
 		void Reset(void);
@@ -60,7 +85,7 @@ class CPU : public SaveState , public Debuggable {
 		void stopcycle();
 		virtual void step();
 
-		unsigned int getPC() { return PC; };
+		unsigned int getPC() { return PC - pcBias(); };
 		unsigned int getSP() { return SP; };
 		unsigned int getST() { return ST; };
 		unsigned int getAC() { return AC; };
@@ -88,12 +113,29 @@ class CPU : public SaveState , public Debuggable {
 		static const unsigned int nr_of_bps;
 		virtual int disassemble(int pc, char *line);
 		virtual unsigned int getProgramCounter() {
-			return PC;
+			return PC - pcBias();
 		}
 		virtual void regDump(char *line, int rowcount);
+#if CPU_BREAKPOINTS
+		virtual MemoryHandler &getMem() { return *memReal; };
+		bool bpHit;					// a breakpoint or watchpoint has stopped the machine
+		unsigned int bpHitType;
+		unsigned int bpHitAddr;
+		unsigned int bpHitValue;
+		unsigned int *stopLoop;		// cleared to end the machine's main loop on a hit
+		// new flags = (old flags & ~clear) | set for every address in from..to
+		void setBreakpoint(unsigned int from, unsigned int to, unsigned int set, unsigned int clear = 0xFF);
+		unsigned int getBreakpoint(unsigned int addr) const { return bpMap ? bpMap[addr & 0xFFFF] : 0; }
+#else
 		virtual MemoryHandler &getMem() { return *mem; };
+#endif
 		void setMem(MemoryHandler *_mem, unsigned char *_i, unsigned char *_s) {
 			mem = _mem;
+#if CPU_BREAKPOINTS
+			memReal = _mem;
+			bpCount = 0;
+			if (bpMap) memset(bpMap, 0, 0x10000);
+#endif
 			irq_register = _i;
 			stack = _s;
 		}

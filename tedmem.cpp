@@ -144,6 +144,9 @@ TED::TED() : SaveState(), sidCard(0), crsrphase(0), ramExt(0), reuBank(3), align
 {
 	unsigned int i;
 
+#if CPU_BREAKPOINTS
+	cpuptr.stopLoop = &loop_continuous;
+#endif
 	instance_ = this;
 	masterClock = TED_REAL_CLOCK_M10;
 	clockDivisor = 10;
