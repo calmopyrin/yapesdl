@@ -184,23 +184,52 @@ int ad_makedirs(char *path)
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
 static Uint64 timeelapsed;
 static Uint64 nextFrameTime;
+// frame deadlines are kept in microseconds, so that frame rates that do not
+// divide 1000 ms (60 Hz) are kept on average
+static Uint64 frameDeadline;
+static Uint64 frameLength;
+
+// speed and frame rate are measured over a window that starts together with
+// the frame pacing
+static Uint64 fpsWindowStart;
+static unsigned int fpsWindowFrames;
+static unsigned int speedShown = 100;
+static unsigned int fpsShown = 50;
+
+static void fpsWindowRestart()
+{
+	fpsWindowStart = SDL_GetTicks64();
+	fpsWindowFrames = 0;
+	framesShown = 0;
+	speedShown = 100;
+	fpsShown = targetFps;
+}
 
 void ad_vsync_init(unsigned int targetfps)
 {
 	timeelapsed = SDL_GetTicks64();
 	targetFps = targetfps;
 	fpsInterval = 1000 / targetFps;
+	frameLength = 1000000 / targetFps;
+	frameDeadline = timeelapsed * 1000;
 	if (targetfps > maxFps) {
 		maxFpsIndex = 0;
 		maxFps = maxFpsValues[maxFpsIndex];
 	}
 	nextFrameTime = timeelapsed + (1000 / maxFps);
+	fpsWindowRestart();
 }
 
 bool ad_vsync(bool sync)
 {
-	Uint64 time_limit = timeelapsed + fpsInterval;
+	frameDeadline += frameLength;
+	Uint64 time_limit = (frameDeadline + 999) / 1000;
 	timeelapsed = SDL_GetTicks64();
+	// start over when not synchronising or too far behind to catch up
+	if (!sync || timeelapsed > time_limit + 100) {
+		frameDeadline = timeelapsed * 1000;
+		time_limit = timeelapsed;
+	}
 	if (sync) {
 		if (time_limit > timeelapsed) {
 			Uint32 nr10ms = Uint32((time_limit - timeelapsed) / 10) * 10;
@@ -223,23 +252,21 @@ bool ad_vsync(bool sync)
 
 unsigned int ad_get_fps(unsigned int &framesDrawn)
 {
-	static unsigned int speed = targetFps * 2;
-	static Uint64 g_TotElapsed = SDL_GetTicks64();
-	static unsigned int g_TotFrames = 0;
-	const unsigned int measureIntervalMsec = 2000 - (targetFps - 50) * 40;
+	// about 100 frames of the target rate per measurement
+	const Uint64 measureIntervalMsec = 100000 / (targetFps ? targetFps : 50);
 
-	Uint64 now = SDL_GetTicks64();
-	if (now - g_TotElapsed >= measureIntervalMsec) {
-		// compute FPS over the interval
-		speed = g_TotFrames + 1;
-		// reset interval
-		g_TotElapsed = now;
-		g_TotFrames = 0;
-		framesDrawn = framesShown * targetFps / 100;
+	fpsWindowFrames++;
+	const Uint64 elapsed = SDL_GetTicks64() - fpsWindowStart;
+	if (elapsed >= measureIntervalMsec) {
+		const Uint64 denom = elapsed * (targetFps ? targetFps : 50);
+		speedShown = (unsigned int)((fpsWindowFrames * 100000ULL + denom / 2) / denom);
+		fpsShown = (unsigned int)((framesShown * 1000ULL + elapsed / 2) / elapsed);
+		fpsWindowStart += elapsed;
+		fpsWindowFrames = 0;
 		framesShown = 0;
-	} else
-		g_TotFrames++;
-	return speed;
+	}
+	framesDrawn = fpsShown;
+	return speedShown;
 }
 
 int ad_change_target_speed(int change)
@@ -247,6 +274,7 @@ int ad_change_target_speed(int change)
 	fpsInterval += change;
 	if (fpsInterval <= 0) fpsInterval = 1;
 	else if (fpsInterval > 2000) fpsInterval = 2000;
+	frameLength = fpsInterval * 1000;
 	return 2000 / fpsInterval;
 }
 #endif
