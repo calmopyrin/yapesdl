@@ -88,6 +88,7 @@
 		<Unit filename="Sid.h" />
 		<Unit filename="Via.cpp" />
 		<Unit filename="Via.h" />
+		<Unit filename="YM2149.cpp" />
 		<Unit filename="archdep.cpp" />
 		<Unit filename="archdep.h" />
 		<Unit filename="c64rom.h" />
@@ -136,6 +137,9 @@
 		<Unit filename="vicmem.cpp" />
 		<Unit filename="video.cpp" />
 		<Unit filename="video.h" />
+		<Unit filename="ym2149/emu2149.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Extensions>
 			<lib_finder disable_auto="1" />
 		</Extensions>
