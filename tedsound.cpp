@@ -93,43 +93,43 @@ void TED::calcSamples(short* buffer, unsigned int nrsamples)
 	int nc = NoiseCounter;
 
 	while (nrsamples--) {
-		// Channel 1
-		if (ch0_active) {
-			osc0 += step;
-			if (osc0 >= OSCRELOADVAL) {
-				unsigned int wraps = 0;
-				do {
-					osc0 -= OSCRELOADVAL;
-					osc0 += reload0;
-					wraps++;
-				} while (osc0 >= OSCRELOADVAL);
-				if (wraps & 1) {
+		// average over the output sample, weighted by how long each state lasts,
+		// so that an oscillator faster than the sample rate gives its mean level
+		int left = step;
+		int acc = 0;
+		while (left) {
+			int d = left;
+			if (ch0_active && OSCRELOADVAL - osc0 < d)
+				d = OSCRELOADVAL - osc0;
+			if (ch1_active && OSCRELOADVAL - osc1 < d)
+				d = OSCRELOADVAL - osc1;
+			if (d < 0)
+				d = 0;
+			acc += cachedVolSample * d;
+			left -= d;
+			// Channel 1
+			if (ch0_active) {
+				osc0 += d;
+				if (osc0 >= OSCRELOADVAL) {
+					osc0 = reload0;
 					ff ^= 0x10;
 					css0 = Volume | (ff & ch0_status);
 					cachedVolSample = volumeTable[css0 | css1];
 				}
 			}
-		}
-		// Channel 2
-		if (ch1_active) {
-			osc1 += step;
-			if (osc1 >= OSCRELOADVAL) {
-				unsigned int wraps = 0;
-				do {
+			// Channel 2
+			if (ch1_active) {
+				osc1 += d;
+				if (osc1 >= OSCRELOADVAL) {
+					osc1 = reload1;
 					ff ^= 0x20;
-					osc1 -= OSCRELOADVAL;
-					osc1 += reload1;
-					wraps++;
-				} while (osc1 >= OSCRELOADVAL);
-				if (wraps & 1) {
-					css1 = Volume | (ff & ch1_status) |
-						(noise[nc] & noise_status);
+					css1 = Volume | (ff & ch1_status) | (noise[nc] & noise_status);
 					cachedVolSample = volumeTable[css0 | css1];
+					nc = (nc + 1) % 0xFF;
 				}
-				nc = (nc + wraps) % 0xFF;
 			}
 		}
-		*buffer++ = cachedVolSample;
+		*buffer++ = acc / step;
 	}
 
 	oscCount[0] = osc0;
