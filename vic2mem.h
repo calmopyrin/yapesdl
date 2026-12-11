@@ -111,13 +111,36 @@ class Vic2mem : public TED
 				// fill the gap with the background flag set
 				doXscrollChange(oldXscr, hshift); 
 		}
-		inline void renderIdle()
+		// graphics data is zero outside the 40 fetched characters and while
+		// the vertical border is on: only the colour of the zero pixels shows
+		void renderZero();
+		unsigned char zeroPixelColour(unsigned int ix);
+		// a colour register write shows from the second pixel of its cycle,
+		// the first pixel is looked up a pixel ahead with the old colour
+		unsigned char colFixOld, colFixNew;
+		bool colFixBorder;
+		void colourLatencyFix();
+		void setColourFix(unsigned char oldCol, unsigned char newCol, bool border);
+		// sprite colour writes in the current line, applied when it is drawn
+		struct SpriteColourEvent {
+			unsigned int pos;
+			unsigned char reg;
+			unsigned char oldValue;
+		} spriteColourEvents[32];
+		unsigned int spriteColourEventCount;
+		void recordSpriteColour(unsigned int reg, unsigned char oldValue, unsigned char newValue);
+		void setSpriteColour(unsigned int reg, unsigned char value)
 		{
-			const bool vsa = VertSubActive;
-			VertSubActive = false;
-			render();
-			VertSubActive = vsa;
+			if (reg < 0x27)
+				mobExtCol[((reg - 0x25) << 1) + 1] = value;
+			else
+				mob[reg - 0x27].color = value;
 		}
+		unsigned char getSpriteColour(unsigned int reg) const
+		{
+			return reg < 0x27 ? mobExtCol[((reg - 0x25) << 1) + 1] : mob[reg - 0x27].color;
+		}
+		void drawSpriteColourSegments(unsigned char *lineBuf);
 		//
 		Cia cia[2];
 		static void setCiaIrq(void *param);

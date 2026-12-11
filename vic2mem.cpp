@@ -13,6 +13,13 @@
 
 #define NEWSDMA 1
 
+// for the rarely used drawing paths, to keep them out of the per-cycle loop
+#ifdef _MSC_VER
+#define VIC_NOINLINE __declspec(noinline)
+#else
+#define VIC_NOINLINE __attribute__((noinline))
+#endif
+
 #define RASTERX2TVCOL(X) (X < 400 ? X + 104 : X - 400)
 #define SET_BITS(REG, VAL) { \
 		unsigned int i = 7; \
@@ -87,6 +94,9 @@ static unsigned char prevY;
 Vic2mem::Vic2mem() : gamepin(1), exrom(1), reu(0)
 {
 	instance_ = this;
+	colFixOld = colFixNew = 0;
+	colFixBorder = false;
+	spriteColourEventCount = 0;
 	setId("VIC2");
 	if (!sidCard)
 		enableSidCard(true, 0);
@@ -173,6 +183,9 @@ void Vic2mem::Reset(unsigned int resetLevel)
 	memset(spriteCollisions, 0, sizeof(spriteCollisions));
 	memset(spriteBckgColl, 0, sizeof(spriteBckgColl));
 	spriteBckgCollReg = spriteCollisionReg = 0;
+	spriteColourEventCount = 0;
+	colFixOld = colFixNew = 0;
+	colFixBorder = false;
 	//
 	vicBusAccessCycleStart = spriteDMAmask = 0;
 	for (int i = 0; i < 8; i++) {
@@ -851,19 +864,24 @@ skip:
 								break;
 							case 0x20:
 								// distinguish border in the rendered screen with 0x80
+								setColourFix(framecol & 0xFF, (value & 0x0F) | 0x80, true);
 								value = (value & 0x0F) | 0x80;
 								framecol = (value << 24) | (value << 16) | (value << 8) | value;
 								break;
 							case 0x21:
+								setColourFix(mcol[0], (value & 0x0F) | 0x40, false);
 								ecol[0] = bmmcol[0] = mcol[0] = (value & 0x0F) | 0x40;
 								break;
 							case 0x22: // '01' counts as background as well
+								setColourFix(mcol[1], (value & 0x0F) | 0x40, false);
 								ecol[1] = mcol[1] = (value & 0x0F) | 0x40;
 								break;
 							case 0x23:
+								setColourFix(mcol[2], value & 0x0F, false);
 								ecol[2] = mcol[2] = value & 0x0F;
 								break;
 							case 0x24:
+								setColourFix(ecol[3], value & 0x0F, false);
 								ecol[3] = value & 0x0F;
 								break;
 							// sprites
@@ -931,6 +949,7 @@ skip:
 								break;
 							case 0x25:
 							case 0x26:
+								recordSpriteColour(addr, mobExtCol[((addr - 0x25) << 1) + 1], value & 0x0F);
 								mobExtCol[((addr - 0x25) << 1) + 1] = value & 0x0F;
 								break;
 							case 0x27:
@@ -941,6 +960,7 @@ skip:
 							case 0x2C:
 							case 0x2D:
 							case 0x2E:
+								recordSpriteColour(addr, mob[addr - 0x27].color, value & 0x0F);
 								mob[addr - 0x27].color = value & 0x0F;
 								break;
 						}
@@ -1043,7 +1063,9 @@ void Vic2mem::latchCounters()
 void Vic2mem::doHRetrace()
 {
 	static unsigned char *sPtr = scrptr;
-	//if (vicReg[0x15]) 
+	if (spriteColourEventCount)
+		drawSpriteColourSegments(sPtr);
+	else
 		drawSpritesPerLine(sPtr);
 	// the beam reached a new line
 	sPtr = scrptr;
@@ -1239,12 +1261,9 @@ void Vic2mem::ted_process(const unsigned int continuous)
 				if (ScreenOn) {
 					SideBorderFlipFlop = true;
 					if (nrwscr) {
-						if (hshift) {
-							int oldX = x;
-							x = 39;
-							doXscrollChange(0, hshift);
-							x = oldX;
-						}
+						// zero pixels of the last character until the first one is loaded
+						if (hshift)
+							memset(scrptr, zeroPixelColour(39), hshift);
 						CharacterWindow = true;
 					}
 					x = 0;
@@ -1268,8 +1287,12 @@ void Vic2mem::ted_process(const unsigned int continuous)
 				break;
 
 			case 84:
-				if (!nrwscr)
+				if (!nrwscr) {
+					// in 38 column mode the border starts one pixel before this cycle
+					if (CharacterWindow && !blankingState)
+						scrptr[-1] = framecol & 0xFF;
 					SideBorderFlipFlop = CharacterWindow = false;
+				}
 				checkSpriteEnable();
 				break;
 
@@ -1334,11 +1357,12 @@ void Vic2mem::ted_process(const unsigned int continuous)
 		if (!blankingState) {
 			if (SideBorderFlipFlop) {
 				// call the relevant rendering function
-				if (x < 40) render(); else renderIdle();
+				if (x < 40 && ScreenOn) render(); else renderZero();
 				x += 1;
 			}
 			if (!CharacterWindow) {
 				// we are on the border area, so use the frame color
+				// FIXME: in 38 column mode the side border opens one pixel before the cycle boundary
 				*((int*)scrptr) = framecol;
 				*((int*)(scrptr + 4)) = framecol;
 			}
@@ -1378,16 +1402,8 @@ void Vic2mem::ted_process(const unsigned int continuous)
 inline void Vic2mem::doXscrollChange(unsigned int oldXscr, unsigned int newXscr)
 {
 	if (newXscr > oldXscr) {
-		unsigned char a;
-		switch (scrattr) {
-		default:
-			a = mcol[0];
-			break;
-		case GRAPHMODE:
-			a = (chrbuf[x] & 0x0F) | 0x40;
-			break;
-		}
-		memset(scrptr + oldXscr, a, newXscr - oldXscr);
+		// the previous character keeps shifting out zero pixels until the next one is loaded
+		memset(scrptr + oldXscr, zeroPixelColour(x ? x - 1 : 0), newXscr - oldXscr);
 	}
 }
 
@@ -1603,6 +1619,66 @@ inline void Vic2mem::mc_bmec()
 	wbuffer[2]= wbuffer[3] = imcol[(mask >> 4) & 3];
 	wbuffer[4]= wbuffer[5] = imcol[(mask >> 2) & 3];
 	wbuffer[6]= wbuffer[7] = imcol[mask & 3];
+}
+
+// the colour of a zero graphics pixel with the attributes of character ix
+inline unsigned char Vic2mem::zeroPixelColour(unsigned int ix)
+{
+	if (ix > 39)
+		ix = 39;
+	switch (scrattr) {
+		case 0:
+		case MULTICOLOR:
+		case GRAPHMODE|MULTICOLOR:
+			return mcol[0];
+		case EXTCOLOR:
+			return VertSubActive ? ecol[chrbuf[ix] >> 6] : ecol[0];
+		case GRAPHMODE:
+			return VertSubActive ? (chrbuf[ix] & 0x0F) | 0x40 : 0x40;
+		default:
+			return 0x40;
+	}
+}
+
+inline void Vic2mem::renderZero()
+{
+	// the attributes of the last fetched character stay in use
+	memset(scrptr + hshift, zeroPixelColour(39), 8);
+}
+
+// colour register writes are kept out of the memory write path
+VIC_NOINLINE void Vic2mem::setColourFix(unsigned char oldCol, unsigned char newCol, bool border)
+{
+	if (oldCol != newCol) {
+		colFixOld = oldCol;
+		colFixNew = newCol;
+		colFixBorder = border;
+		setAlignedWrite(reinterpret_cast<TED::delayedEventCallback> (&Vic2mem::colourLatencyFix), 0);
+	}
+}
+
+VIC_NOINLINE void Vic2mem::recordSpriteColour(unsigned int reg, unsigned char oldValue, unsigned char newValue)
+{
+	if (oldValue != newValue && spriteColourEventCount < 32) {
+		SpriteColourEvent &e = spriteColourEvents[spriteColourEventCount++];
+		e.pos = (unsigned int) (scrptr - screen) + 1;
+		e.reg = reg;
+		e.oldValue = oldValue;
+	}
+}
+
+// runs after the cycle that wrote a colour register has been drawn
+VIC_NOINLINE void Vic2mem::colourLatencyFix()
+{
+	unsigned char *p = scrptr - 8;
+	if (p[0] == colFixNew)
+		p[0] = colFixOld;
+	if (!colFixBorder) {
+		// pixels the previous character drew into this cycle show the new colour too
+		for (unsigned int i = 1; i < hshift; i++)
+			if (p[i] == colFixOld)
+				p[i] = colFixNew;
+	}
 }
 
 inline void Vic2mem::render()
@@ -1888,6 +1964,58 @@ inline void Vic2mem::stopSpriteDMA()
 		}
 	} while (i--);
 #endif
+}
+
+// Sprite colours written during the line: every part of the line before the
+// last write is drawn again with the colours valid there, on a copy of the
+// line without sprites, and copied back after the normal drawing.
+VIC_NOINLINE void Vic2mem::drawSpriteColourSegments(unsigned char *lineBuf)
+{
+	static unsigned char pre[VIC_PIXELS_PER_ROW];
+	static unsigned char seg[VIC_PIXELS_PER_ROW + 64];
+	static unsigned char early[VIC_PIXELS_PER_ROW];
+	const unsigned int count = spriteColourEventCount;
+	const int base = (int) (lineBuf - screen);
+	unsigned char current[0x2F - 0x25];
+	unsigned int r, k;
+
+	spriteColourEventCount = 0;
+	for (r = 0x25; r < 0x2F; r++)
+		current[r - 0x25] = getSpriteColour(r);
+	memcpy(pre, lineBuf, VIC_PIXELS_PER_ROW);
+	// back to the colours at the start of the line
+	k = count;
+	while (k--)
+		setSpriteColour(spriteColourEvents[k].reg, spriteColourEvents[k].oldValue);
+	unsigned int start = 0;
+	for (k = 0; k < count; k++) {
+		int end = (int) spriteColourEvents[k].pos - base;
+		if (end < 0) end = 0;
+		if (end > VIC_PIXELS_PER_ROW) end = VIC_PIXELS_PER_ROW;
+		if ((unsigned int) end > start) {
+			memcpy(seg, pre, VIC_PIXELS_PER_ROW);
+			for (unsigned int i = 0; i < 8; i++) {
+				if (mob[i].rendering && mob[i].x < VIC_PIXELS_PER_ROW) {
+					const unsigned int tvX = RASTERX2TVCOL(mob[i].x);
+					renderSprite(mob[i].sdb[1].shiftRegBuf, seg + tvX, mob[i], tvX, 1 << i);
+				}
+			}
+			memcpy(early + start, seg + start, end - start);
+			start = end;
+		}
+		// the colour from this write on
+		const SpriteColourEvent &e = spriteColourEvents[k];
+		unsigned char v = current[e.reg - 0x25];
+		for (unsigned int j = k + 1; j < count; j++)
+			if (spriteColourEvents[j].reg == e.reg) {
+				v = spriteColourEvents[j].oldValue;
+				break;
+			}
+		setSpriteColour(e.reg, v);
+	}
+	// the normal drawing uses the colours at the end of the line
+	drawSpritesPerLine(lineBuf);
+	memcpy(lineBuf, early, start);
 }
 
 inline void Vic2mem::drawSpritesPerLine(unsigned char *lineBuf)
