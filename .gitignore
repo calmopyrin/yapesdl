@@ -1,168 +1,134 @@
-# Windows image file caches
-Thumbs.db
-ehthumbs.db
+# ===========================================================================
+# Build output
+# ===========================================================================
 
-# Folder config file
-Desktop.ini
+# Visual Studio (native Windows builds)
+/Debug/
+/Release/
+/DebugX64/
+/x64/
+/bin/
+/obj/
+/opl3/Release/
+/opl3/x64/
+/ym2149/Release/
+/ym2149/x64/
+/zlib/Debug/
+/zlib/Release/
+/zlib/x64/
 
-# Recycle Bin used on file shares
-$RECYCLE.BIN/
+# Emscripten (web builds: all configurations, including the generated
+# YapeSDL.html/.js/.wasm/.data). The web sources live in /web.
+/Emscripten/
+/zlib/Emscripten/
 
-# Windows Installer files
+# Xcode
+/Build/
+/DerivedData/
+/Index/
+
+# Debian package payload (the DEBIAN/ control files are tracked)
+/yapesdl_*/usr/
+
+# Object files, libraries, executables and other intermediates
+*.o
+*.obj
+*.a
+*.lib
+*.exp
+*.dll
+*.exe
+*.ilk
+*.pdb
+*.idb
+*.pch
+*.ipch
+*.d
+*.map
+*.mem
+*.symbols
+*.log
+*.tlog
+*.buildstate
+*.lastbuildstate
+*.unsuccessfulbuild
+*.lastcodeanalysissucceeded
+*.CodeAnalysisLog.xml
+*.FileListAbsolute.txt
+*.nativecodeanalysis.all.xml
+*.asm
+*.recipe
+*.cache
+
+# ===========================================================================
+# IDE and user files
+# ===========================================================================
+
+# Visual Studio
+/.vs/
+*.user
+*.suo
+*.sdf
+*.ncb
+*.opensdf
+*.opendb
+*.db
+*.db-shm
+*.db-wal
+*.vsidx
+*.vsp
+*.filters
+
+# Code::Blocks
+*.depend
+*.layout
+
+# Xcode
+yapesdl.xcodeproj/project.xcworkspace/
+yapesdl.xcodeproj/xcshareddata/
+yapesdl.xcodeproj/xcuserdata/
+
+# ===========================================================================
+# Emulator files (programs, images, snapshots) and archives
+# ===========================================================================
+*.prg
+*.tap
+*.d64
+*.yss
+*.zip
+*.deb
 *.cab
 *.msi
 *.msm
 *.msp
 
-# Windows shortcuts
+# ===========================================================================
+# Operating system files
+# ===========================================================================
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 *.lnk
 
-# executables & archives
-*.dll
-*.zip
-
-# Visual Studio files
-*.obj
-*.o
-*.pch
-*.prg
-*.sdf
-*.ncb
-*.suo
-*.user
-*.exe
-*.idb
-*.pdb
-*.log
-*.ilk
-*.tlog
-*.buildstate
-*.lastbuildstate
-*.asm
-*.htm
-*.depend
-*.cache
-*.layout
-*.tap
-
-# =========================
-# Operating System Files
-# =========================
-
-# OSX
-# =========================
-
+# macOS
 .DS_Store
 .AppleDouble
 .LSOverride
-
-# Thumbnails
 ._*
-
-# Files that might appear on external disk
 .Spotlight-V100
 .Trashes
-
-# Directories potentially created on remote AFP share
 .AppleDB
 .AppleDesktop
 Network Trash Folder
 Temporary Items
 .apdisk
-vic2mem.cpp.bak
-*.ipch
-*.depend
-*.lastcodeanalysissucceeded
-Release/YapeSDL.exe.CodeAnalysisLog.xml
-YapeSDL.VS10.opensdf
-*.vsp
-DebugX64/vc.nativecodeanalysis.all.xml
-*.opensdf
-YapeSDL.depend
-*.layout
-*.filters
-*.js
-*.depend
-*.d64
-*.bat
-*.data
-Release/YapeSDL.html
-*.mem
-Release/favicon.ico
-*.depend
-YapeSDL.layout
-*.yss
-*.opendb
-*.deb
-*.db
-Emscripten/Release/favicon.ico
-*.exp
-*.lib
-/Emscripten/EmbeddedFiles/YapeSDL.html
-Emscripten/Release/YapeSDL.html
-<<<<<<< Updated upstream
-*.db-shm
-*.db-wal
-Emscripten/Debug/YapeSDL.html
-*.symbols
-*.unsuccessfulbuild
-*.txt
-*.wasm
-*.map
-*.a
-Emscripten/Release/Index.html
-Emscripten/ReleaseEmbedPrg/YapeSDL.html
-=======
-*.unsuccessfulbuild
-/.vs/YapeSDL.VS14/v16/Browse.VC.db-shm
-/.vs/YapeSDL.VS14/v16/Browse.VC.db-wal
-DebugX64/YapeSDL.VS14.vcxproj.FileListAbsolute.txt
-*.a
-*.db-shm
-*.db-wal
-Emscripten/Debug/YapeSDL.html
-Emscripten/Debug/YapeSDL.html.symbols
-Emscripten/Debug/YapeSDL.VS14.vcxproj.FileListAbsolute.txt
-*.wasm
-*.map
-Emscripten/Release/YapeSDL.VS14.vcxproj.FileListAbsolute.txt
-*.depend
-*.depend
-*.layout
-zlib/x64/Release/unzip.vcxproj.FileListAbsolute.txt
-zlib/Debug/unzip.vcxproj.FileListAbsolute.txt
-*.depend
-Emscripten/ReleaseEmbedPrg/YapeSDL.html
-Emscripten/ReleaseEmbedPrg/YapeSDL.VS14.vcxproj.FileListAbsolute.txt
-x64/Release/YapeSDL.VS14.vcxproj.FileListAbsolute.txt
-zlib/Emscripten/Debug/unzip.vcxproj.FileListAbsolute.txt
-*.depend
-*.layout
-YapeSDL.layout
-/Emscripten/Release/Index.html
-/zlib/Emscripten/Release/unzip.vcxproj.FileListAbsolute.txt
-*.depend
-*.layout
->>>>>>> Stashed changes
 
-Build/
-
-DerivedData/
-
-Index/
-
-yapesdl.xcodeproj/project.xcworkspace/
-
-yapesdl.xcodeproj/xcshareddata/
-
-yapesdl.xcodeproj/xcuserdata/
-*.vsidx
+# ===========================================================================
+# Misc
+# ===========================================================================
+*.bak
 *.lock
-yapesdl_0.80.1-1/usr/local/bin/yapesdl
-/.vs
-*.depend
-*.layout
-*.recipe
-*.depend
-*.layout
-*.d
+/ym2149/CMakeLists.txt
