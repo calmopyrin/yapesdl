@@ -12,6 +12,9 @@
 #include <memory.h>
 #include <stdio.h>
 #include "keyboard.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 static SDL_Scancode kbmatrix[] = {
 	SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_END, SDL_SCANCODE_F4, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_LEFTBRACKET,
@@ -226,11 +229,18 @@ unsigned char KEYS::joy_trans(unsigned char r)
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][2]]<<1)
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][3]]<<2)
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][1]]<<3));
+	unsigned char fire = kbstate[joystickScanCodes[joystickScanCodeIndex][4]];
+#ifdef __EMSCRIPTEN__
+	// numpad is an additional joystick source that never feeds the keyboard matrix
+	tmp &= ~((kbstate[SDL_SCANCODE_KP_8]<<0)|(kbstate[SDL_SCANCODE_KP_2]<<1)
+		|(kbstate[SDL_SCANCODE_KP_4]<<2)|(kbstate[SDL_SCANCODE_KP_6]<<3));
+	fire |= kbstate[SDL_SCANCODE_KP_0];
+#endif
 
 	if (activejoy & 1)
-		tmp &= ~(kbstate[joystickScanCodes[joystickScanCodeIndex][4]] << 6);
+		tmp &= ~(fire << 6);
 	if (activejoy & 2)
-		tmp &= ~(kbstate[joystickScanCodes[joystickScanCodeIndex][4]] << 7);
+		tmp &= ~(fire << 7);
 
 	return tmp;
 }
@@ -290,6 +300,9 @@ unsigned char KEYS::feedjoy(unsigned char latch)
 void KEYS::swapjoy(void *none)
 {
 	activejoy = (activejoy + 1) & 3;
+#ifdef __EMSCRIPTEN__
+	EM_ASM({ if (Module.onJoyChange) Module.onJoyChange($0); }, activejoy);
+#endif
 }
 
 void KEYS::swapKeyset(void *none)

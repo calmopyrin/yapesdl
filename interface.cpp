@@ -900,6 +900,15 @@ int UI::wait_events()
 			continue;
 		}
 
+		// A user command closes the menu. Apart from MENU itself, the command is
+		// posted again so the emulator loop carries it out once the menu is gone.
+		if (event.type == SDL_USEREVENT) {
+			if (event.user.code != USERCMD_MENU)
+				SDL_PushEvent(&event);
+			clear(0, 0);
+			return 1;
+		}
+
 		const Command cmd = translate(event);
 		if (cmd == CMD_NONE)
 			continue;

@@ -197,6 +197,11 @@ unsigned char KEYSVIC::feedjoy()
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][4]]<<5)
 		|(kbstate[SDL_SCANCODE_KP_3]<<3)
 		|(kbstate[SDL_SCANCODE_KP_9]<<3)
+#ifdef __EMSCRIPTEN__
+		|(kbstate[SDL_SCANCODE_KP_8]<<2)|(kbstate[SDL_SCANCODE_KP_2]<<3)
+		|(kbstate[SDL_SCANCODE_KP_4]<<4)|(kbstate[SDL_SCANCODE_KP_0]<<5)
+		|(kbstate[SDL_SCANCODE_KP_6]<<7)
+#endif
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][1]]<<7));
 	return tmp;
 }

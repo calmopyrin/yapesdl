@@ -708,6 +708,12 @@ static void doSwapJoy()
 	PopupMsg(" ACTIVE JOY IS : %s ", KEYS::activeJoyTxt());
 }
 
+static void togglePause()
+{
+	PopupMsg(!g_bActive ? " RESUMING " : " PAUSED ");
+	g_bActive = !g_bActive;
+}
+
 static void doSwapKeyset()
 {
 	KEYS::swapKeyset(NULL);
@@ -734,6 +740,39 @@ static void enterMenu()
 		frameUpdate();
 	}
 }
+
+static void doUserCommand(int cmd)
+{
+	switch (cmd) {
+		case USERCMD_HARD_RESET:
+			g_bActive = true;
+			machineReset(3);
+			break;
+		case USERCMD_MENU:
+			enterMenu();
+			break;
+		case USERCMD_PAUSE:
+			togglePause();
+			break;
+		case USERCMD_SWAP_JOY:
+			doSwapJoy();
+			break;
+		default:
+			break;
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+// Entry point for the web page: queues a UserCommand with the other input events.
+extern "C" EMSCRIPTEN_KEEPALIVE void yapeUserCommand(int cmd)
+{
+	SDL_Event ev;
+	SDL_zero(ev);
+	ev.type = SDL_USEREVENT;
+	ev.user.code = cmd;
+	SDL_PushEvent(&ev);
+}
+#endif
 
 static void toggleFullThrottle(void *none)
 {
@@ -1062,8 +1101,7 @@ inline static void poll_events(void)
 				switch (event.key.keysym.sym) {
 
 					case SDLK_PAUSE :
-						PopupMsg(!g_bActive ? " RESUMING " : " PAUSED ");
-						g_bActive=!g_bActive;
+						togglePause();
 						break;
 					case SDLK_PAGEDOWN:
 						g_bActive = 0;
@@ -1155,6 +1193,10 @@ inline static void poll_events(void)
 						KEYS::setPaddleValue(y * 8);
 					}
 				}
+				break;
+
+			case SDL_USEREVENT:
+				doUserCommand(event.user.code);
 				break;
 
 			case SDL_DROPFILE:
@@ -1337,16 +1379,14 @@ static void app_initialise()
 		printf(" not");
 	printf(" supported.\n");
 	//
-	sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE);
+	sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_ACCELERATED);
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
 	SDL_RenderSetLogicalSize(sdlRenderer, SCREENX * 2, SCREENY * 2);
 
 	sdlTexture = SDL_CreateTexture(sdlRenderer,
 							   g_bUseOverlay ? SDL_PIXELFORMAT_UYVY : SDL_PIXELFORMAT_ARGB8888,
-							   SDL_TEXTUREACCESS_STREAMING | SDL_TEXTUREACCESS_TARGET,
+							   SDL_TEXTUREACCESS_STREAMING,
 							   TEXTUREX, WINDOWY * (g_bUseOverlay ? 2 : 1));
-	// Make target texture to render to
-	SDL_SetRenderTarget(sdlRenderer, sdlTexture);
 	init_audio();
 	ad_vsync_init(ted8360->getFrameRate());
 	if (!g_50Hz)

@@ -27,6 +27,16 @@ union SDL_Event;
 std::string uiSettingText(const rvar_t *rv);
 void uiSettingActivate(rvar_t *rv);
 
+// Commands a front end (such as the web page's toolbar) posts as SDL_USEREVENT,
+// with the command in event.user.code. The values are part of that interface.
+enum UserCommand {
+	USERCMD_NONE = 0,
+	USERCMD_HARD_RESET = 1,
+	USERCMD_MENU = 2,
+	USERCMD_PAUSE = 3,
+	USERCMD_SWAP_JOY = 4
+};
+
 class UI {
 
 	public:

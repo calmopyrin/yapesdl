@@ -399,8 +399,7 @@
       <SubSystem>Console</SubSystem>
       <OptimizeReferences>true</OptimizeReferences>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
-      <AdditionalOptions>-s USE_ZLIB=1 -s USE_SDL=2 -s ASYNCIFY=1 -s ASYNCIFY_IMPORTS=[emscripten_wget] -s ASYNCIFY_STACK_SIZE=32768 -s DISABLE_EXCEPTION_CATCHING=0 -s NO_EXIT_RUNTIME=1
--s ASSERTIONS=0 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>-s USE_ZLIB=1 -s USE_SDL=2 --shell-file "$(ProjectDir)web\shell.html" --pre-js "$(ProjectDir)web\yape-touch.js" %(AdditionalOptions)</AdditionalOptions>
       <RunJavaScriptOptimization>NotSpecified</RunJavaScriptOptimization>
       <RunLLVMOptimization>NotSpecified</RunLLVMOptimization>
       <AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies>
@@ -434,7 +433,7 @@
       <SubSystem>Console</SubSystem>
       <OptimizeReferences>true</OptimizeReferences>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
-      <AdditionalOptions>-s USE_ZLIB=1 -s USE_SDL=2 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>-s USE_ZLIB=1 -s USE_SDL=2 --shell-file "$(ProjectDir)web\shell.html" --pre-js "$(ProjectDir)web\yape-touch.js" %(AdditionalOptions)</AdditionalOptions>
       <PreloadFile>X:\Code\yapeSDL\Debug\p4games@\;%(PreloadFile)</PreloadFile>
     </Link>
   </ItemDefinitionGroup>

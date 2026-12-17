@@ -207,6 +207,11 @@ unsigned char KEYS64::feedjoy()
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][1]]<<3)
 		|(kbstate[SDL_SCANCODE_KP_3]<<3)
 		|(kbstate[SDL_SCANCODE_KP_9]<<3)
+#ifdef __EMSCRIPTEN__
+		|(kbstate[SDL_SCANCODE_KP_8]<<0)|(kbstate[SDL_SCANCODE_KP_2]<<1)
+		|(kbstate[SDL_SCANCODE_KP_4]<<2)|(kbstate[SDL_SCANCODE_KP_6]<<3)
+		|(kbstate[SDL_SCANCODE_KP_0]<<4)
+#endif
 		|(kbstate[joystickScanCodes[joystickScanCodeIndex][4]]<<4));
 	return tmp;
 }

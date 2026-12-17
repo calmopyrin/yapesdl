@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#11151b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>YapeSDL</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#11151b;--panel:#1b222c;--panel2:#252f3c;--line:#394657;--key-text:#17202b;--accent:#edc75a;--muted:#9eacbc;--arn:1.3333;--maxh:60vh}
+@supports (height:1dvh){:root{--maxh:60dvh}}
+html{height:100%}
+html,body{margin:0;min-height:100%;-webkit-overflow-scrolling:touch;background:var(--bg);color:#edf2f7;font:14px/1.4 system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overscroll-behavior:none;-webkit-touch-callout:none}
+button{font:inherit;-webkit-tap-highlight-color:transparent;color:inherit}
+.app{width:min(100%,1100px);margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.app:fullscreen{width:100%;max-width:none;background:var(--bg);overflow:auto;padding:8px}
+.app:-webkit-full-screen{width:100%;max-width:none;background:var(--bg);overflow:auto;padding:8px}
+.app.pseudo-fs{position:fixed;inset:0;z-index:50;width:100%;max-width:none;background:var(--bg);overflow:auto;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:750;letter-spacing:.02em;white-space:nowrap}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--accent);color:#1b2028;font-weight:900}
+.toolbar{display:flex;gap:6px}
+.toolbar button,.keyboard-toggle,.chip{border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:#f3f6fa;padding:8px 12px;min-height:38px;font-weight:650;user-select:none;-webkit-user-select:none}
+.toolbar button:active,.keyboard-toggle:active,.chip:active{background:#3b4a5d}
+.toolbar button[aria-pressed=true],.chip[aria-pressed=true]{background:var(--accent);color:#1b2028;border-color:#f3d77d}
+.stage{display:grid;gap:8px 12px;grid-template-columns:1fr 1fr;grid-template-areas:"screen screen" "left right";align-items:center}
+.screen-frame{grid-area:screen;position:relative;justify-self:center;width:min(100%,calc(var(--maxh)*var(--arn)));aspect-ratio:var(--arn);border:1px solid #435166;border-radius:10px;overflow:hidden;background:#000;box-shadow:0 8px 28px #0006}
+#canvas{display:block;width:100%!important;height:100%!important;object-fit:contain;outline:none;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.status{position:absolute;left:8px;right:8px;bottom:8px;padding:6px 10px;border-radius:6px;color:#fff;background:#111c;font-size:12px;pointer-events:none;display:none}
+.status.visible{display:block}
+.status progress{display:block;width:100%;height:6px;margin-top:4px}
+.toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:14px;background:#000b;color:#fff;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1}
+.pad{display:flex;flex-direction:column;align-items:center;gap:8px;user-select:none;-webkit-user-select:none;touch-action:none}
+.pad-left{grid-area:left}.pad-right{grid-area:right}
+.stage.swapped .pad-left{grid-area:right}.stage.swapped .pad-right{grid-area:left}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:4px;width:156px;height:156px;touch-action:none;user-select:none;-webkit-user-select:none}
+.dc{display:grid;place-items:center;border:1px solid #64758a;border-radius:10px;background:linear-gradient(#394758,#26313f);box-shadow:0 3px 0 #111923;color:#f4f7fb;font-style:normal;font-size:18px;font-weight:800}
+.dc-u::before{content:"\25B2"}.dc-d::before{content:"\25BC"}.dc-l::before{content:"\25C0"}.dc-r::before{content:"\25B6"}
+.dc-ul,.dc-ur,.dc-dl,.dc-dr{background:linear-gradient(#2f3a49,#212a36);border-color:#4d5d70;font-size:13px;opacity:.85}
+.dc-ul::before{content:"\25E4"}.dc-ur::before{content:"\25E5"}.dc-dl::before{content:"\25E3"}.dc-dr::before{content:"\25E2"}
+.dc-c{background:#202a36;border-color:#394657;box-shadow:none}
+.dc.on{background:linear-gradient(#d9b94d,#b18b2e);color:#1c2026;transform:translateY(2px);box-shadow:0 1px 0 #111923}
+.fire-key{width:104px;height:104px;border-radius:50%;border:1px solid #d47c6d;background:linear-gradient(#b94e42,#7d302b);box-shadow:0 4px 0 #111923;font-weight:800;font-size:17px;letter-spacing:.06em;touch-action:none;user-select:none;-webkit-user-select:none}
+.fire-key.is-down{background:linear-gradient(#d9b94d,#b18b2e);color:#1c2026;transform:translateY(3px);box-shadow:0 1px 0 #111923}
+.pad-opts{display:flex;gap:6px}
+.chip{min-height:30px;padding:3px 10px;font-size:12px}
+.keyboard-section{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.keyboard-toggle{width:100%;border:0;border-radius:0;display:flex;justify-content:space-between;align-items:center;background:#222c38;text-align:left}
+.toggle-symbol{font-size:20px;color:var(--accent)}
+.keyboard-panel{padding:10px}
+.keyboard-help{color:var(--muted);font-size:10px;line-height:1.3;margin:6px 0 0}
+.virtual-keyboard{display:flex;flex-direction:column;gap:5px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.key-row{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:4px}
+.vkey{min-width:0;min-height:40px;padding:5px 2px;border:1px solid #aab6c4;border-bottom-width:3px;border-radius:5px;background:linear-gradient(#f1f4f7,#cbd4df);color:var(--key-text);font:600 clamp(9px,1.2vw,13px)/1.1 system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.vkey .sub{display:block;color:#5a6674;font-size:.75em;font-weight:500}
+.vkey.w2{grid-column:span 2}.vkey.w3{grid-column:span 3}
+.vkey.space{grid-column:5/span 10}
+.vkey.blank{visibility:hidden;pointer-events:none}
+.vkey.modifier{background:linear-gradient(#e6d69b,#c6ad65)}
+.vkey.latched{background:linear-gradient(#f0c24b,#d29a1e);border-color:#7a5a10}
+.vkey.locked{background:linear-gradient(#e2862f,#b8601a);color:#fff;border-color:#6b3510}
+.vkey.is-down{background:linear-gradient(#d9b94d,#b18b2e);border-color:#f3d77d;color:#151a20;transform:translateY(1px)}
+.footer{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:11px;padding:0 2px 4px}
+.footer details summary{cursor:pointer}
+#output{width:100%;height:140px;background:#000;color:#cfd8e2;font:11px/1.3 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:6px;margin-top:6px}
+@media (orientation:landscape) and (max-height:540px){
+  :root{--maxh:calc(100vh - 64px)}
+  @supports (height:1dvh){:root{--maxh:calc(100dvh - 64px)}}
+  .stage{grid-template-columns:minmax(130px,1fr) minmax(0,calc(var(--maxh)*var(--arn))) minmax(130px,1fr);grid-template-areas:"left screen right"}
+  .stage.swapped{grid-template-areas:"right screen left"}
+  .stage.swapped .pad-left{grid-area:left}.stage.swapped .pad-right{grid-area:right}
+  .stage .pad-left{grid-area:left}.stage .pad-right{grid-area:right}
+  .dpad{width:132px;height:132px}
+  .fire-key{width:90px;height:90px}
+  .topbar{min-height:34px}.toolbar button{min-height:32px;padding:4px 10px}
+}
+@media (max-width:680px){
+  .topbar{gap:6px}.brand span:last-child{display:none}
+  .toolbar{flex:1;justify-content:flex-end}
+  .toolbar button{padding:7px 8px;flex:1;max-width:84px}
+  .key-row{gap:3px}
+  .vkey{min-height:34px;padding:4px 1px;border-radius:4px;font-size:clamp(8px,2.15vw,11px)}
+  .keyboard-panel{padding:7px 5px}
+}
+@media (max-width:680px) and (orientation:portrait){
+  .app{gap:6px}
+  .stage{gap:6px 10px}
+  .dpad{width:108px;height:108px;gap:3px}
+  .dc{font-size:14px;border-radius:8px}
+  .fire-key{width:76px;height:76px;font-size:14px}
+  .chip{min-height:26px;padding:2px 8px}
+  .vkey{min-height:30px}
+  .key-row{gap:2px}
+  .virtual-keyboard{gap:3px}
+  .keyboard-toggle{min-height:34px;padding:5px 12px}
+  .footer>span{display:none}
+}
+@media (max-width:380px){.vkey{min-height:28px}}
+</style>
+</head>
+<body>
+<main class="app" id="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">Y</span><span>YapeSDL</span></div>
+    <nav class="toolbar" aria-label="Emulator controls">
+      <button type="button" id="btn-reset" title="Forced reset: clears RAM and reloads the ROMs (Shift+Ctrl+F11)">Reset</button>
+      <button type="button" id="btn-menu" title="Menu (F8)">Menu</button>
+      <button type="button" id="btn-pause" title="Pause">Pause</button>
+      <button type="button" id="btn-joy" aria-pressed="true" title="Joystick mapping: none (cursor keys), port 1, port 2, both (Alt+I)">Joy</button>
+      <button type="button" id="btn-fs" title="Full screen" aria-label="Full screen">&#x26F6;</button>
+    </nav>
+  </header>
+
+  <section class="stage" id="stage">
+    <div class="screen-frame" id="frame">
+      <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
+      <div id="status" class="status"><span id="status-text">Starting emulator&hellip;</span><progress id="progress" value="0" max="100" hidden></progress></div>
+      <div id="toast" class="toast" aria-live="polite"></div>
+    </div>
+    <div class="pad pad-left" aria-label="Joystick">
+      <div class="dpad" id="dpad" role="group" aria-label="Joystick D-pad"><i class="dc dc-ul"></i><i class="dc dc-u"></i><i class="dc dc-ur"></i><i class="dc dc-l"></i><i class="dc dc-c"></i><i class="dc dc-r"></i><i class="dc dc-dl"></i><i class="dc dc-d"></i><i class="dc dc-dr"></i></div>
+    </div>
+    <div class="pad pad-right" aria-label="Fire">
+      <button type="button" class="fire-key" id="fire" aria-label="Fire">FIRE</button>
+      <div class="pad-opts">
+        <button type="button" class="chip" id="btn-auto" aria-pressed="false" title="Autofire">Auto</button>
+        <button type="button" class="chip" id="btn-swap" title="Swap stick and fire sides">&#x21C4;</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="keyboard-section">
+    <button id="keyboard-toggle" class="keyboard-toggle" type="button" aria-expanded="false">
+      <span>Plus/4 keyboard</span><span class="toggle-symbol">&#xFF0B;</span>
+    </button>
+    <div id="keyboard-panel" class="keyboard-panel" hidden>
+      <div id="virtual-keyboard" class="virtual-keyboard" aria-label="Virtual computer keyboard"></div>
+      <div class="keyboard-help">Tap SHIFT, C= or CTRL once to latch it for the next key, twice to lock it, or hold it like a normal key.</div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>In the menu: stick up/down moves, right enters, left goes back, FIRE autostarts the selected file.</span>
+    <details><summary>Log</summary><textarea id="output" rows="8" readonly spellcheck="false"></textarea></details>
+  </footer>
+</main>
+
+<script>
+var Module = (function () {
+  var statusEl = document.getElementById('status');
+  var textEl = document.getElementById('status-text');
+  var progEl = document.getElementById('progress');
+  var logEl = document.getElementById('output');
+  var lastStatus = '';
+  function log(text, isErr) {
+    (isErr ? console.error : console.log)(text);
+    if (logEl) {
+      logEl.value += text + '\n';
+      if (logEl.value.length > 60000) logEl.value = logEl.value.slice(-40000);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+  return {
+    preRun: [],
+    postRun: [],
+    canvas: (function () {
+      var c = document.getElementById('canvas');
+      c.addEventListener('webglcontextlost', function (e) { alert('WebGL context lost. Reload the page.'); e.preventDefault(); }, false);
+      return c;
+    })(),
+    print: function (t) { log(arguments.length > 1 ? Array.prototype.slice.call(arguments).join(' ') : t, false); },
+    printErr: function (t) { log(arguments.length > 1 ? Array.prototype.slice.call(arguments).join(' ') : t, true); },
+    setStatus: function (text) {
+      if (text === lastStatus) return;
+      lastStatus = text;
+      var m = text && text.match(/^(.+?)\s*\(([\d.]+)\/([\d.]+)\)$/);
+      if (m && +m[3] > 0) {
+        textEl.textContent = m[1];
+        progEl.hidden = false;
+        progEl.max = +m[3];
+        progEl.value = +m[2];
+      } else {
+        textEl.textContent = text || '';
+        progEl.hidden = true;
+      }
+      statusEl.classList.toggle('visible', !!text);
+    },
+    totalDependencies: 0,
+    monitorRunDependencies: function (left) {
+      this.totalDependencies = Math.max(this.totalDependencies, left);
+      this.setStatus(left ? 'Preparing emulator… (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : '');
+    },
+    onAbort: function (what) {
+      this.setStatus('Emulator stopped: ' + what);
+    }
+  };
+})();
+window.addEventListener('error', function (e) {
+  Module.setStatus('Error: ' + (e && e.message ? e.message : 'unknown'));
+});
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
