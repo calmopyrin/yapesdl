@@ -44,9 +44,24 @@ SDL_GameController *KEYS::sdlJoys[2];
 unsigned int KEYS::activejoy = 3;
 unsigned char KEYS::paddleValueX = 0xFF;
 
+static bool applyKeyset()
+{
+	return KEYS::joystickScanCodeIndex < 3;
+}
+
+static bool applyActiveJoy()
+{
+	if (KEYS::activejoy > 3)
+		return false;
+#ifdef __EMSCRIPTEN__
+	EM_ASM({ if (Module.onJoyChange) Module.onJoyChange($0); }, KEYS::activejoy);
+#endif
+	return true;
+}
+
 rvar_t inputSettings[] = {
-	{ "Active keyset for joystick", "KeysetIndex", KEYS::swapKeyset, &KEYS::joystickScanCodeIndex, RVAR_STRING_FLIPLIST, &KEYS::activeJoyKeyset },
-	{ "Active joy for keyset", "ActiveJoystick", KEYS::swapjoy, &KEYS::activejoy, RVAR_STRING_FLIPLIST, &KEYS::activeJoyTxt },
+	{ "Active keyset for joystick", "JoystickKeysIndex", KEYS::swapKeyset, &KEYS::joystickScanCodeIndex, RVAR_STRING_FLIPLIST, &KEYS::activeJoyKeyset, applyKeyset },
+	{ "Active joy for keyset", "ActiveJoystick", KEYS::swapjoy, &KEYS::activejoy, RVAR_STRING_FLIPLIST, &KEYS::activeJoyTxt, applyActiveJoy },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
 

@@ -20,9 +20,9 @@ static const unsigned int bufLenInMsec[] = { 20, 50, 100, 200, 10 };
 static unsigned int bufLenIndex = 0;
 static int bufferLatencyInFrags = 2;
 static int bufferMaxLeadInFrags = 5;
-static unsigned int BufferLengthInMsec;
+static unsigned int BufferLengthInMsec = 20;
 //
-static unsigned int	MixingFreq;
+static unsigned int	MixingFreq = SAMPLE_FREQ;
 static unsigned int BufferLength;
 static unsigned int	sndBufferPos;
 
@@ -307,17 +307,29 @@ void sound_resume()
 	SDL_PauseAudioDevice(dev, !soundEnabled);
 }
 
-void sound_change_freq(unsigned int &newFreq)
+static void setSourcesSampleRate(unsigned int newFreq)
 {
-	close_audio();
-	init_audio(newFreq);
-	newFreq = audiohwspec->freq;
 	SoundSource* cb = SoundSource::getRoot();
 	while (cb) {
 		cb->setSampleRate(newFreq);
 		cb = cb->getNext();
 	}
 	SoundSource::setSamplingRate(newFreq);
+}
+
+void sound_change_freq(unsigned int &newFreq)
+{
+	close_audio();
+	init_audio(newFreq);
+	newFreq = audiohwspec->freq;
+	setSourcesSampleRate(newFreq);
+}
+
+void open_audio()
+{
+	init_audio(MixingFreq);
+	if (MixingFreq != SoundSource::getSamplingRate())
+		setSourcesSampleRate(MixingFreq);
 }
 
 void close_audio()
@@ -340,6 +352,35 @@ static void flipAudioBufferSize(void *none)
 	init_audio(MixingFreq);
 }
 
+#ifndef __EMSCRIPTEN__
+static bool applyAudioBufferLength()
+{
+	const unsigned int arraySize = sizeof(bufLenInMsec) / sizeof(bufLenInMsec[0]);
+
+	for (unsigned int i = 0; i < arraySize; i++) {
+		if (bufLenInMsec[i] == BufferLengthInMsec) {
+			bufLenIndex = i;
+			if (dev) {
+				close_audio();
+				init_audio(MixingFreq);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+// The device may give another rate than requested
+static bool applyAudioFrequency()
+{
+	if (MixingFreq < 11025 || MixingFreq > 192000)
+		return false;
+	if (dev)
+		sound_change_freq(MixingFreq);
+	return true;
+}
+#endif
+
 static void flipAudioFrequency(void *none)
 {
 	const unsigned int frq[] = { 96000, 192000, 48000, 44100, 22050 };
@@ -360,8 +401,8 @@ static void flipAudioFrequency(void *none)
 rvar_t soundSettings[] = {
 	{ "Sound enabled", "SoundOn", NULL, &soundEnabled, RVAR_TOGGLE, NULL },
 #ifndef __EMSCRIPTEN__
-	{ "Audio frequency", "SoundFrequency", flipAudioFrequency, &MixingFreq, RVAR_INT, NULL },
-	{ "Audio buffer length in msec", "AudioBufferLength", flipAudioBufferSize, &BufferLengthInMsec, RVAR_INT, NULL },
+	{ "Audio frequency", "SoundFrequency", flipAudioFrequency, &MixingFreq, RVAR_INT, NULL, applyAudioFrequency },
+	{ "Audio buffer length in msec", "AudioBufferLength", flipAudioBufferSize, &BufferLengthInMsec, RVAR_INT, NULL, applyAudioBufferLength },
 #endif
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };

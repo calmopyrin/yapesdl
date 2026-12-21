@@ -49,6 +49,7 @@
 #include "vic2mem.h"
 #include "vicmem.h"
 #include "SaveState.h"
+#include "rvar.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -71,6 +72,11 @@ static const char *machineTypeLabel();
 static void flipWindowScale(void *none);
 static void poll_events(void);
 static void toggleTrueDriveEmulation(void *none);
+static bool applyWindowScale();
+static bool applyMachineType();
+static bool applyCrtEmulation();
+static bool applyVsync();
+static bool applyTrueDriveEmulation();
 
 // SDL stuff
 static SDL_Window* sdlWindow;
@@ -111,6 +117,7 @@ static unsigned int		g_iEmulationLevel = 0;
 static unsigned int		g_bTrueDriveEmulation = 0;
 static unsigned int		g_bVideoVsync = 0;
 static char				lastSnapshotName[512] = "";
+static CommandLine		cmdLine;
 static unsigned int pixels[568 * SCR_VSIZE * 2];
 extern bool openGLInit(SDL_Window* wnd, unsigned int windowWidth, unsigned int windowHeight,
 	unsigned int width, unsigned int height, unsigned int sync);
@@ -120,11 +127,11 @@ static rvar_t mainSettings[] = {
 	{ "Show framerate", "DisplayFrameRate", toggleShowSpeed, &g_FrameRate, RVAR_TOGGLE, NULL },
 	{ "Display debug info", "DisplayQuickDebugInfo", NULL, &g_inDebug, RVAR_TOGGLE, NULL },
 	{ "Speed limit", "50HzTimerActive", toggleFullThrottle, &g_50Hz, RVAR_TOGGLE, NULL },
-	{ "Window scale", "WindowMultiplier", flipWindowScale, &g_iWindowMultiplier, RVAR_INT, NULL },
-	{ "Machine type", "EmulationLevel", flipMachineTypeFwd, &g_iEmulationLevel, RVAR_STRING_FLIPLIST, &machineTypeLabel },
-	{ "CRT emulation", "CRTEmulation", toggleCrtEmulation, &g_bUseOverlay, RVAR_TOGGLE, NULL },
-	{ "Video vertical sync", "VideoVsync", toggleVsync, &g_bVideoVsync, RVAR_TOGGLE, NULL },
-	{ "True drive emulation", "TrueDriveEmulation", toggleTrueDriveEmulation, &g_bTrueDriveEmulation, RVAR_TOGGLE, NULL },
+	{ "Window scale", "WindowMultiplier", flipWindowScale, &g_iWindowMultiplier, RVAR_INT, NULL, applyWindowScale },
+	{ "Machine type", "EmulationLevel", flipMachineTypeFwd, &g_iEmulationLevel, RVAR_STRING_FLIPLIST, &machineTypeLabel, applyMachineType },
+	{ "CRT emulation", "CRTEmulation", toggleCrtEmulation, &g_bUseOverlay, RVAR_TOGGLE, NULL, applyCrtEmulation },
+	{ "Video vertical sync", "VideoVsync", toggleVsync, &g_bVideoVsync, RVAR_TOGGLE, NULL, applyVsync },
+	{ "True drive emulation", "TrueDriveEmulation", toggleTrueDriveEmulation, &g_bTrueDriveEmulation, RVAR_TOGGLE, NULL, applyTrueDriveEmulation },
 	{ "Save settings on exit", "SaveSettingsOnExit", NULL, &g_bSaveSettings, RVAR_TOGGLE, NULL },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
@@ -252,6 +259,17 @@ static void toggleTrueDriveEmulation(void *none)
 {
 	bool e = !machineIsTrueDriveEnabled();
 	machineEnable1551(!e);
+}
+
+static bool applyTrueDriveEmulation()
+{
+	const bool wanted = g_bTrueDriveEmulation != 0;
+	// switching to the state already in place would add a second drive
+	if (wanted != machineIsTrueDriveEnabled())
+		machineEnable1551(!wanted);
+	else
+		g_bTrueDriveEmulation = wanted;
+	return true;
 }
 
 static void startd64(const char *fileName, bool autostart)
@@ -857,23 +875,39 @@ static void toggleShowSpeed(void *none)
 	g_FrameRate = !g_FrameRate;
 }
 
+// The hint is read when the renderer is created
+static bool applyVsync()
+{
+	g_bVideoVsync = !!g_bVideoVsync;
+	SDL_SetHint(SDL_HINT_RENDER_VSYNC, g_bVideoVsync ? "1" : "0");
+	return true;
+}
+
 static void toggleVsync(void *none)
 {
-	char value[2];
-	g_bVideoVsync = 1 - g_bVideoVsync;
-	value[0] = 0x30 + g_bVideoVsync;
-	value[1] = 0;
-	SDL_SetHint(SDL_HINT_RENDER_VSYNC, value);
+	g_bVideoVsync = !g_bVideoVsync;
+	applyVsync();
+}
+
+// Without a renderer yet, the texture gets created with this setting later
+static bool applyCrtEmulation()
+{
+	g_bUseOverlay = !!g_bUseOverlay;
+	if (sdlRenderer) {
+		if (sdlTexture)
+			SDL_DestroyTexture(sdlTexture);
+		sdlTexture = SDL_CreateTexture(sdlRenderer,
+				g_bUseOverlay ? SDL_PIXELFORMAT_UYVY : SDL_PIXELFORMAT_ARGB8888,
+				SDL_TEXTUREACCESS_STREAMING,
+				TEXTUREX, WINDOWY * (g_bUseOverlay ? 2 : 1));
+	}
+	return true;
 }
 
 static void toggleCrtEmulation(void *none)
 {
 	g_bUseOverlay = !g_bUseOverlay;
-	SDL_DestroyTexture(sdlTexture);
-	sdlTexture = SDL_CreateTexture(sdlRenderer,
-			g_bUseOverlay ? SDL_PIXELFORMAT_UYVY : SDL_PIXELFORMAT_ARGB8888,
-			SDL_TEXTUREACCESS_STREAMING,
-			TEXTUREX, WINDOWY * (g_bUseOverlay ? 2 : 1));
+	applyCrtEmulation();
 	PopupMsg(" CRT emulation %s ", g_bUseOverlay ? "ON" : "OFF");
 }
 
@@ -899,6 +933,14 @@ static void flipMachineTypeFwd(void *name)
 	flipMachineType((char *) name, 1);
 }
 
+static bool applyMachineType()
+{
+	if (g_iEmulationLevel > 3)
+		return false;
+	setEmulationLevel(g_iEmulationLevel);
+	return true;
+}
+
 static void setWindowScale(int newScale)
 {
 	SDL_SetWindowSize(sdlWindow, SCREENX * newScale, SCREENY * newScale);
@@ -908,6 +950,16 @@ static void flipWindowScale(void *none)
 {
 	g_iWindowMultiplier = (g_iWindowMultiplier % 3) + 1;
 	setWindowScale(g_iWindowMultiplier);
+}
+
+// Without a window yet, it gets created with this size later
+static bool applyWindowScale()
+{
+	if (g_iWindowMultiplier < 1 || g_iWindowMultiplier > 3)
+		return false;
+	if (sdlWindow)
+		setWindowScale(g_iWindowMultiplier);
+	return true;
 }
 
 static void confirmEmulationLevelChange(unsigned int shiftPressed)
@@ -1281,9 +1333,11 @@ static void machineShutDown()
 
 static void app_close()
 {
-	// Save settings if required
-	if (g_bSaveSettings)
+	// Save settings if required, without what came from the command line
+	if (g_bSaveSettings) {
+		cmdLine.restoreOverrides();
 		SaveSettings(inifile);
+	}
 	if (inifile) {
 		delete[] inifile;
 		inifile = NULL;
@@ -1387,7 +1441,7 @@ static void app_initialise()
 							   g_bUseOverlay ? SDL_PIXELFORMAT_UYVY : SDL_PIXELFORMAT_ARGB8888,
 							   SDL_TEXTUREACCESS_STREAMING,
 							   TEXTUREX, WINDOWY * (g_bUseOverlay ? 2 : 1));
-	init_audio();
+	open_audio();
 	ad_vsync_init(ted8360->getFrameRate());
 	if (!g_50Hz)
 		sound_pause();
@@ -1452,9 +1506,34 @@ static void printSpecialKeys()
 	printf("RESTORE      : %s\n", SDL_GetKeyName(SDLK_PAGEUP));
 }
 
+#ifndef __EMSCRIPTEN__
+static bool fileExists(const char *fileName)
+{
+	FILE *f = fopen(fileName, "rb");
+	if (f)
+		fclose(f);
+	return f != NULL;
+}
+#endif
+
 /* ---------- MAIN ---------- */
 int main(int argc, char *argv[])
 {
+	if (!cmdLine.parse(argc, argv)) {
+		fprintf(stderr, "Use -help for the list of options.\n");
+		return 1;
+	}
+#ifndef __EMSCRIPTEN__
+	if (cmdLine.fileCount() > 1) {
+		fprintf(stderr, "Only one file can be autostarted.\n");
+		return 1;
+	}
+	// Relative file names on the command line are meant from where the
+	// emulator was started; the config file can change the current directory.
+	static char startDir[4096];
+	ad_get_curr_dir(startDir);
+#endif
+
 	machineInit();
 	uinterface = new UI(ted8360);
 
@@ -1477,47 +1556,59 @@ int main(int argc, char *argv[])
 	strcat(inifile, "yape.conf");
 	fprintf(stderr, "Config file: %s\n", inifile);
 
-	if (LoadSettings(inifile)) {
+	if (cmdLine.skipConfig()) {
+		fprintf(stderr, "Config file not used (-noconf).\n");
+	} else if (LoadSettings(inifile)) {
 		char tmpStr[512];
 		fprintf(stderr, "Settings loaded successfully.\n");
 		ad_get_curr_dir(tmpStr);
 		fprintf(stderr, "IEC drive path: %s\n", tmpStr);
-		setEmulationLevel(g_iEmulationLevel);
-		machineReset(3);
 	} else
 		fprintf(stderr,"Error loading settings or no .ini file present...\n");
 #endif
 
+	if (cmdLine.wantsHelp()) {
+		cmdLine.printHelp(argv[0]);
+		return 0;
+	}
+	// machine from the config file; the command line may switch it again
+	setEmulationLevel(g_iEmulationLevel);
+	if (!cmdLine.apply())
+		return 1;
+	if (cmdLine.skipConfig())
+		g_bSaveSettings = 0;
+	machineReset(3);
+
 	app_initialise();
 
-	/* ---------- Command line parameters ---------- */
-	if (argc > 1) {
-		printf("Parameter 1 :%s\n", argv[1]);
+	/* ---------- File to autostart ---------- */
 #ifdef __EMSCRIPTEN__
-		printf("Parameter 2 :%s\n", argv[2]);
-		emscripten_wget(argv[1], argv[2]);
-		if (argc >= 3) {
-			if (!strcmp(argv[3], "-c64"))
-				setEmulationLevel(2);
-			else if (!strcmp(argv[3], "-vic20"))
-				setEmulationLevel(3);
-		}
-		autostart_file(argv[2], true);
+	// URL to fetch and the name to store it under
+	if (cmdLine.fileCount() == 2) {
+		emscripten_wget(cmdLine.file(0), cmdLine.file(1));
+		autostart_file(cmdLine.file(1), true);
+	} else if (cmdLine.fileCount()) {
+		fprintf(stderr, "Expected a URL and a file name.\n");
+	}
 #else
+	if (cmdLine.fileCount()) {
+		const char *fileName = cmdLine.file(0);
 		char *pathBackup = new char[4096];
-		char* exePath = SDL_GetBasePath();
-		// switch back to the application folder
-		int r = ad_get_curr_dir(pathBackup);
-		ad_set_curr_dir(exePath);
-		// and then try to load the parameter as file
-		if (!autostart_file(argv[1], true))
-			fprintf(stderr, "Failed loading: %s\n", argv[1]);
-		// revert to working directory (TODO: to be overriden with CL switch)
+		char *exePath = SDL_GetBasePath();
+
+		ad_get_curr_dir(pathBackup);
+		ad_set_curr_dir(startDir);
+		// a bare name may also be a file next to the executable
+		if (!fileExists(fileName) && exePath)
+			ad_set_curr_dir(exePath);
+		if (!autostart_file(fileName, true))
+			fprintf(stderr, "Failed loading: %s\n", fileName);
+		// back to the drive directory
 		ad_set_curr_dir(pathBackup);
 		SDL_free(exePath);
 		delete[] pathBackup;
-#endif
 	}
+#endif
 #ifdef __EMSCRIPTEN__
 	printf("%s - Javascript/WASM build using Emscripten.\n", NAME);
 	printf("Type DIRECTORY (or LOAD\"$\",8 and then LIST) and press ENTER to see disk contents. Type LOAD\"filename*\",8 to load a specific file!\n");
@@ -1545,7 +1636,7 @@ int main(int argc, char *argv[])
 	setMainLoop(1);
 #else
 	printSpecialKeys();
-	ad_vsync_init(50);
+	ad_vsync_init(ted8360->getFrameRate());
 	for (;;) {
 		mainLoop();
 	}

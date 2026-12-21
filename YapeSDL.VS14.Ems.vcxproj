@@ -533,6 +533,7 @@
     <ClInclude Include="monitor.h" />
     <ClInclude Include="opl3\opl3.h" />
     <ClInclude Include="prg.h" />
+    <ClInclude Include="rvar.h" />
     <ClInclude Include="roms.h" />
     <ClInclude Include="SaveState.h" />
     <ClInclude Include="serial.h" />
@@ -576,6 +577,7 @@
     <ClCompile Include="OPL2Sound.cpp" />
     <ClCompile Include="opl3\opl3.c" />
     <ClCompile Include="prg.cpp" />
+    <ClCompile Include="rvar.cpp" />
     <ClCompile Include="SaveState.cpp" />
     <ClCompile Include="serial.cpp" />
     <ClCompile Include="Sid.cpp" />

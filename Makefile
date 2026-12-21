@@ -19,6 +19,7 @@ monitor.o 	\
 OPL2Sound.o \
 opl3.o \
 prg.o \
+rvar.o \
 SaveState.o	\
 serial.o	\
 Sid.o \

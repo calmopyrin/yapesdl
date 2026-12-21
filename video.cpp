@@ -89,6 +89,52 @@ unsigned int *palette_get_rgb()
 	return palette;
 }
 
+static bool applyPalette()
+{
+	init_palette(theTed);
+	return true;
+}
+
+static bool applyInterlacedShade()
+{
+	return interlacedShade >= 10 && interlacedShade <= 100;
+}
+
+static bool applyVideoSaturation()
+{
+	return videoSaturation <= 200 && applyPalette();
+}
+
+static bool applyVideoBrightness()
+{
+	return videoBrightness >= 25 && videoBrightness <= 200 && applyPalette();
+}
+
+static bool applyVideoHueOffset()
+{
+	return videoHueOffset >= -30 && videoHueOffset <= 30 && applyPalette();
+}
+
+static bool applyVideoGammaCorrection()
+{
+	videoGammaCorrection = !!videoGammaCorrection;
+	return applyPalette();
+}
+
+// The machine may not support NTSC, then the setting falls back to PAL
+static bool applyVideoStandard()
+{
+	const unsigned int wasNtsc = theTed->isNtscMode();
+
+	theTed->setNtscMode(videoNtscMode != 0);
+	videoNtscMode = theTed->isNtscMode();
+	if (videoNtscMode != wasNtsc) {
+		ad_vsync_init(videoNtscMode ? 60 : 50);
+		init_palette(theTed);
+	}
+	return true;
+}
+
 static void flipInterlacedShade(void *none)
 {
 	interlacedShade = interlacedShade + 15;
@@ -124,22 +170,17 @@ static void toggleVideoGammaCorrection(void *none)
 
 static void toggleVideoStandard(void* none)
 {
-	theTed->setNtscMode(!videoNtscMode);
-	unsigned int ntsc = theTed->isNtscMode();
-	if (videoNtscMode != ntsc) {
-		videoNtscMode = ntsc;
-		ad_vsync_init(ntsc ? 60 : 50);
-		init_palette(theTed);
-	}
+	videoNtscMode = !videoNtscMode;
+	applyVideoStandard();
 }
 
 rvar_t videoSettings[] = {
-	{ "NTSC mode", "NTSCMode", toggleVideoStandard, &videoNtscMode, RVAR_TOGGLE, NULL },
-	{ "Interlaced line shade", "InterlacedShade", flipInterlacedShade, &interlacedShade, RVAR_INT, NULL },
-	{ "Video saturation in percent", "VideoSaturation", flipVideoSaturation, &videoSaturation, RVAR_INT, NULL },
-	{ "Video brightness in percent", "VideoBrightness", flipVideoBrightness, &videoBrightness, RVAR_INT, NULL },
-	{ "Video hue offset in degrees", "VideoHueOffset", flipVideoHueOffset, &videoHueOffset, RVAR_INT, NULL },
-	{ "Video CRT gamma correction", "VideoCrtGammaCorrection", toggleVideoGammaCorrection, &videoGammaCorrection, RVAR_TOGGLE, NULL },
+	{ "NTSC mode", "NTSCMode", toggleVideoStandard, &videoNtscMode, RVAR_TOGGLE, NULL, applyVideoStandard },
+	{ "Interlaced line shade", "InterlacedShade", flipInterlacedShade, &interlacedShade, RVAR_INT, NULL, applyInterlacedShade },
+	{ "Video saturation in percent", "VideoSaturation", flipVideoSaturation, &videoSaturation, RVAR_INT, NULL, applyVideoSaturation },
+	{ "Video brightness in percent", "VideoBrightness", flipVideoBrightness, &videoBrightness, RVAR_INT, NULL, applyVideoBrightness },
+	{ "Video hue offset in degrees", "VideoHueOffset", flipVideoHueOffset, &videoHueOffset, RVAR_INT, NULL, applyVideoHueOffset },
+	{ "Video CRT gamma correction", "VideoCrtGammaCorrection", toggleVideoGammaCorrection, &videoGammaCorrection, RVAR_TOGGLE, NULL, applyVideoGammaCorrection },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
 

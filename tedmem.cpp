@@ -120,9 +120,9 @@ rvar_t TED::tedSettings[] = {
 	//{ "rom c0 hi", "ROMC0HIGH", NULL, TED::romhighpath[0], RVAR_STRING },
 	//{ "rom c1 hi", "ROMC1HIGH", NULL, TED::romhighpath[1], RVAR_STRING },
 	//{ "rom c2 hi", "ROMC2HIGH", NULL, TED::romhighpath[2], RVAR_STRING },
-	{ "C264 RAM mask", "RamMask", TED::flipRamMask, &TED::RAMMask, RVAR_HEX, NULL },
-	{ "RAM expansion (REU) in kB", "256KBRAM", TED::flipRamExpansion, &TED::reuSizeKb, RVAR_INT, NULL },
-	{ "YM2149 Frequency (0 = OFF)", "YM2149Freq", TED::flipYM2149, &TED::ym2149Frequency, RVAR_INT, NULL },
+	{ "C264 RAM mask", "RamMask", TED::flipRamMask, &TED::RAMMask, RVAR_HEX, NULL, TED::applyRamMask },
+	{ "RAM expansion (REU) in kB", "256KBRAM", TED::flipRamExpansion, &TED::reuSizeKb, RVAR_INT, NULL, TED::applyRamExpansion },
+	{ "YM2149 Frequency (0 = OFF)", "YM2149Frequency", TED::flipYM2149, &TED::ym2149Frequency, RVAR_INT, NULL, TED::applyYM2149 },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
 
@@ -222,15 +222,24 @@ TED::TED() : SaveState(), sidCard(0), crsrphase(0), ramExt(0), reuBank(3), align
 	enableREU(reuSizeKb);
 }
 
-void TED::flipRamMask(void *none)
+// 16, 32 or 64 kB
+bool TED::applyRamMask()
 {
-	RAMMask = (RAMMask + (RAMMask == 0x7FFF ? 0x8000 : 0x4000)) & 0xFFFF;
+	if (RAMMask != 0x3FFF && RAMMask != 0x7FFF && RAMMask != 0xFFFF)
+		return false;
 	TED *ted = instance_;
 	// only reset if +4
 	if (ted->getEmulationLevel() < 2) {
 		ted->cpuptr.Reset();
 		ted->Reset(3);
 	}
+	return true;
+}
+
+void TED::flipRamMask(void *none)
+{
+	RAMMask = (RAMMask + (RAMMask == 0x7FFF ? 0x8000 : 0x4000)) & 0xFFFF;
+	applyRamMask();
 }
 
 void TED::soundReset()
@@ -2070,7 +2079,7 @@ void TED::enableREU(unsigned int sizekb)
 	if (sizekb) {
 		if (ramExt)
 			delete[] ramExt;
-		unsigned int size = sizekb * 1024 * 1024;
+		unsigned int size = sizekb * 1024;
 		ramExt = new unsigned char[size];
 		reuSizeKb = sizekb;
 		reuBankCount = sizekb / 128;
@@ -2087,11 +2096,18 @@ void TED::enableREU(unsigned int sizekb)
 	}
 }
 
+bool TED::applyRamExpansion()
+{
+	if (reuSizeKb != 0 && reuSizeKb != 128 && reuSizeKb != 256 && reuSizeKb != 512)
+		return false;
+	instance_->enableREU(reuSizeKb);
+	return true;
+}
+
 void TED::flipRamExpansion(void* none)
 {
-	TED* m = instance_;
 	reuSizeKb = (reuSizeKb + (reuSizeKb <= 128 ? 128 : 256)) % 768;
-	m->enableREU(reuSizeKb);
+	applyRamExpansion();
 }
 
 void TED::enableYM2149()
@@ -2102,6 +2118,15 @@ void TED::enableYM2149()
 	}
 	if (ym2149Frequency)
 		ym2149 = new YM2149(ym2149Frequency);
+}
+
+// 0 = off, otherwise the chip clock in Hz
+bool TED::applyYM2149()
+{
+	if (ym2149Frequency && (ym2149Frequency < 500000 || ym2149Frequency > 4000000))
+		return false;
+	instance_->enableYM2149();
+	return true;
 }
 
 void TED::flipYM2149(void* none)

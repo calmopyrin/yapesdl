@@ -79,6 +79,8 @@
 		<Unit filename="monitor.h" />
 		<Unit filename="prg.cpp" />
 		<Unit filename="prg.h" />
+		<Unit filename="rvar.cpp" />
+		<Unit filename="rvar.h" />
 		<Unit filename="roms.h" />
 		<Unit filename="serial.cpp" />
 		<Unit filename="serial.h" />

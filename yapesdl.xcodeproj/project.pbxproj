@@ -27,6 +27,7 @@
 		A53DF11822BCA68B0033D6E2 /* main.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BB61DFDAB1F006AD19D /* main.cpp */; };
 		A53DF11922BCA68B0033D6E2 /* monitor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BB71DFDAB1F006AD19D /* monitor.cpp */; };
 		A53DF11A22BCA68B0033D6E2 /* prg.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BB81DFDAB1F006AD19D /* prg.cpp */; };
+		A53DF1F022BCA68B0033D6E2 /* rvar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BF01DFDAB1F006AD19D /* rvar.cpp */; };
 		A53DF11B22BCA68B0033D6E2 /* SaveState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BB91DFDAB1F006AD19D /* SaveState.cpp */; };
 		A53DF11C22BCA68B0033D6E2 /* serial.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BBA1DFDAB1F006AD19D /* serial.cpp */; };
 		A53DF11D22BCA68B0033D6E2 /* Sid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A5CA5BBB1DFDAB1F006AD19D /* Sid.cpp */; };
@@ -89,6 +90,7 @@
 		A5CA5B9C1DFDAB1F006AD19D /* mnemonic.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = mnemonic.h; sourceTree = SOURCE_ROOT; };
 		A5CA5B9D1DFDAB1F006AD19D /* monitor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = monitor.h; sourceTree = SOURCE_ROOT; };
 		A5CA5B9E1DFDAB1F006AD19D /* prg.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = prg.h; sourceTree = SOURCE_ROOT; };
+		A5CA5BF11DFDAB1F006AD19D /* rvar.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = rvar.h; sourceTree = SOURCE_ROOT; };
 		A5CA5B9F1DFDAB1F006AD19D /* roms.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = roms.h; sourceTree = SOURCE_ROOT; };
 		A5CA5BA01DFDAB1F006AD19D /* SaveState.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SaveState.h; sourceTree = SOURCE_ROOT; };
 		A5CA5BA11DFDAB1F006AD19D /* serial.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = serial.h; sourceTree = SOURCE_ROOT; };
@@ -115,6 +117,7 @@
 		A5CA5BB61DFDAB1F006AD19D /* main.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = main.cpp; sourceTree = SOURCE_ROOT; };
 		A5CA5BB71DFDAB1F006AD19D /* monitor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = monitor.cpp; sourceTree = SOURCE_ROOT; };
 		A5CA5BB81DFDAB1F006AD19D /* prg.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = prg.cpp; sourceTree = SOURCE_ROOT; };
+		A5CA5BF01DFDAB1F006AD19D /* rvar.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = rvar.cpp; sourceTree = SOURCE_ROOT; };
 		A5CA5BB91DFDAB1F006AD19D /* SaveState.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SaveState.cpp; sourceTree = SOURCE_ROOT; };
 		A5CA5BBA1DFDAB1F006AD19D /* serial.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = serial.cpp; sourceTree = SOURCE_ROOT; };
 		A5CA5BBB1DFDAB1F006AD19D /* Sid.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Sid.cpp; sourceTree = SOURCE_ROOT; };
@@ -188,6 +191,7 @@
 				A5CA5B9C1DFDAB1F006AD19D /* mnemonic.h */,
 				A5CA5B9D1DFDAB1F006AD19D /* monitor.h */,
 				A5CA5B9E1DFDAB1F006AD19D /* prg.h */,
+				A5CA5BF11DFDAB1F006AD19D /* rvar.h */,
 				A5CA5B9F1DFDAB1F006AD19D /* roms.h */,
 				A5CA5BA01DFDAB1F006AD19D /* SaveState.h */,
 				A5CA5BA11DFDAB1F006AD19D /* serial.h */,
@@ -209,6 +213,7 @@
 				A5CA5BB61DFDAB1F006AD19D /* main.cpp */,
 				A5CA5BB71DFDAB1F006AD19D /* monitor.cpp */,
 				A5CA5BB81DFDAB1F006AD19D /* prg.cpp */,
+				A5CA5BF01DFDAB1F006AD19D /* rvar.cpp */,
 				A5CA5BB91DFDAB1F006AD19D /* SaveState.cpp */,
 				A5CA5BBA1DFDAB1F006AD19D /* serial.cpp */,
 				A5CA5BBB1DFDAB1F006AD19D /* Sid.cpp */,
@@ -323,6 +328,7 @@
 				A53DF10F22BCA68B0033D6E2 /* dis.cpp in Sources */,
 				A53DF12122BCA68B0033D6E2 /* tedmem.cpp in Sources */,
 				A53DF11A22BCA68B0033D6E2 /* prg.cpp in Sources */,
+				A53DF1F022BCA68B0033D6E2 /* rvar.cpp in Sources */,
 				A53DF11122BCA68B0033D6E2 /* dos.cpp in Sources */,
 				A53DF11622BCA68B0033D6E2 /* keyboard.cpp in Sources */,
 				A53DF11922BCA68B0033D6E2 /* monitor.cpp in Sources */,

@@ -48,6 +48,12 @@ typedef struct _RVAR {
 	void *value;
 	RvarTypes type;
 	const char *(*label)();
+	// Called after the value has been written directly (command line, config
+	// file): checks it and makes it take effect. Returns false, before changing
+	// anything, to reject the value. Can run during start-up, before the window
+	// and the audio device exist; values that those read when they are created
+	// only need checking there. NULL if storing the value is enough.
+	bool (*apply)();
 } rvar_t;
 extern rvar_t *settings[];
 

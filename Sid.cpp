@@ -27,7 +27,7 @@ int SIDsound::w0;
 int SIDsound::cutOffFreq[2048];
 unsigned int SIDsound::filterCutoff;
 rvar_t SIDsound::sidSettings[2] = {
-	{ "SID model", "SidModel", SIDsound::flipSidModel, &SIDsound::model_, RVAR_STRING_FLIPLIST, SIDsound::getSidModelLabel },
+	{ "SID model", "SidModel", SIDsound::flipSidModel, &SIDsound::model_, RVAR_STRING_FLIPLIST, SIDsound::getSidModelLabel, SIDsound::applySidModel },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
 

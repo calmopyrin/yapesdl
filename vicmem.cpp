@@ -14,7 +14,7 @@
 
 unsigned int Vicmem::ramExpSizeKb = 0;
 rvar_t Vicmem::vicSettings[] = {
-	{ "VIC20 RAM expansion (kB)", "Vic20RamExp", Vicmem::flipVicramExpansion, &Vicmem::ramExpSizeKb, RVAR_INT, NULL },
+	{ "VIC20 RAM expansion (kB)", "Vic20RamExpSize", Vicmem::flipVicramExpansion, &Vicmem::ramExpSizeKb, RVAR_INT, NULL, Vicmem::applyVicramExpansion },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
 
@@ -81,11 +81,28 @@ unsigned char* Vicmem::getCharSetPtr()
 	return vic20charset + 0x0800;
 }
 
+static const unsigned int ramExpSizeArray[] = { 0, 3, 8, 16, 24, 32, 35 };
+static const unsigned int ramExpSizeArraySize = sizeof(ramExpSizeArray) / sizeof(ramExpSizeArray[0]);
+
+bool Vicmem::applyVicramExpansion()
+{
+	unsigned int i = 0;
+
+	while (i < ramExpSizeArraySize && ramExpSizeArray[i] != ramExpSizeKb)
+		i++;
+	if (i == ramExpSizeArraySize)
+		return false;
+	Vicmem* vicm = dynamic_cast<Vicmem*>(instance_);
+	if (vicm) {
+		vicm->cpuptr.Reset();
+		vicm->Reset(2);
+	}
+	return true;
+}
+
 void Vicmem::flipVicramExpansion(void* none)
 {
 	Vicmem* vicm = dynamic_cast<Vicmem*>(instance_);
-	const unsigned int ramExpSizeArray[] = { 0, 3, 8, 16, 24, 32, 35 };
-	const unsigned int ramExpSizeArraySize = sizeof(ramExpSizeArray) / sizeof(ramExpSizeArray[0]);
 	unsigned int i = 0;
 
 	if (vicm) {

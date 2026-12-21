@@ -72,6 +72,12 @@ public:
 		model_ = (model_ + 1) % 4;
 		setModel(model_);
 	}
+	static bool applySidModel() {
+		if (model_ > 3)
+			return false;
+		setModel(model_);
+		return true;
+	}
 	static const char *getSidModelLabel() {
 		const char *label[] = { "6581R4", "8580", "8580+DB", "6581R1" };
 		return label[model_];

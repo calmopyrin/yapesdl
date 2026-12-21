@@ -31,6 +31,7 @@ extern "C" FILE * __cdecl __iob_func(void)
 
 // forward declarations
 static void flipMaxFps(void *v);
+static bool applyMaxFps();
 
 unsigned int	tick_50hz, tick_vsync, fps;
 static unsigned int framesShown = 50;
@@ -41,9 +42,22 @@ static unsigned int targetFps;
 static unsigned int fpsInterval;
 
 rvar_t archDepSettings[] = {
-	{ "Maximum framerate", "MaxFrameRate", flipMaxFps, &maxFps, RVAR_INT, NULL },
+	{ "Maximum framerate", "MaxFrameRate", flipMaxFps, &maxFps, RVAR_INT, NULL, applyMaxFps },
 	{ "", "", NULL, NULL, RVAR_NULL, NULL }
 };
+
+static bool applyMaxFps()
+{
+	const unsigned int count = sizeof(maxFpsValues) / sizeof(maxFpsValues[0]);
+
+	for (unsigned int i = 0; i < count; i++) {
+		if (maxFpsValues[i] == maxFps) {
+			maxFpsIndex = i;
+			return true;
+		}
+	}
+	return false;
+}
 
 static void flipMaxFps(void *v)
 {

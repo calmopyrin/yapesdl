@@ -105,14 +105,17 @@ class TED : public CSerial , public MemoryHandler, public SoundSource, public Sa
 	// RAM size
 	static void setRamMask(unsigned int value) { RAMMask=value;}
 	static void flipRamMask(void *none);
+	static bool applyRamMask();
 	static unsigned int getRamMask(void) { return RAMMask;}
 	// are the ROMs disabled?
 	bool RAMenable;
 	// RAM expansions
 	static unsigned int reuSizeKb;
 	static void flipRamExpansion(void* none);
+	static bool applyRamExpansion();
 	void enableYM2149();
 	static void flipYM2149(void* none);
+	static bool applyYM2149();
 	virtual void enableREU(unsigned int sizekb);
 	// /ram/rom path/load variables
 	virtual void loadroms(void);

@@ -167,4 +167,5 @@ class Vicmem : public TED
 		void vicSoundInit();
 		//
 		static void flipVicramExpansion(void* none);
+		static bool applyVicramExpansion();
 };

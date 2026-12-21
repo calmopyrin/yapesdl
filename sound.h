@@ -24,6 +24,7 @@ public:
 	static void setSamplingRate(unsigned int sampleRate_) {
 		sampleRate = sampleRate_;
 	}
+	static unsigned int getSamplingRate() { return sampleRate; }
 	virtual void calcSamples(short *buffer, unsigned int nrsamples) = 0;
 	// Samples the output needs before the machine has got that far, to keep it
 	// from running dry. A source whose state must stay at the machine's time
@@ -50,6 +51,8 @@ protected:
 
 extern void init_audio(unsigned int sampleFrq = SAMPLE_FREQ);
 extern void close_audio();
+// Opens the audio device at the configured rate and sets the sound sources to the rate obtained
+extern void open_audio();
 extern void sound_pause();
 extern void sound_resume();
 extern void sound_reset();
