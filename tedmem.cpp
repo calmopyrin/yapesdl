@@ -266,6 +266,7 @@ void TED::Reset(unsigned int resetLevel)
 			Ram[i] = (i >> 1) << 1 == i ? 0 : 0xFF;
 		loadroms();
 	}
+	changeVideoBase();
 }
 
 void TED::showled(int x, int y, unsigned char onoff)
@@ -481,6 +482,18 @@ void TED::ChangeMemBankSetup()
 	}
 }
 
+// The video matrix is fetched through the memory map selected by $FF3E/$FF3F and
+// $FDDx: from $8000 up it comes from the banked in ROM while the ROMs are enabled.
+void TED::changeVideoBase()
+{
+	const unsigned int base = (Ram[0xFF14] & 0xF8) << 8;
+
+	if (RAMenable || base < 0x8000)
+		VideoBase = Ram + (base & RAMMask);
+	else
+		VideoBase = ((base & 0x4000) ? actromhi : actromlo) + (base & 0x3FFF);
+}
+
 unsigned char TED::readOpenAddressSpace(unsigned int addr)
 {
 	unsigned int pc = cpuptr.getPC();
@@ -616,8 +629,8 @@ unsigned char TED::Read(unsigned int addr)
 								return 0x80 | (crsrphase << 3) | vsubRetVal;
 							}
 						case 0xFF3E:
-						case 0xFF3F:
-							return readOpenAddressSpace(addr);
+						case 0xFF3F: // no RAM behind the bank switches
+							return RAMenable ? 0xFF : mem_c000_ffff[addr&0x3FFF];
 						default:
 							return mem_c000_ffff[addr&0x3FFF];
 					}
@@ -739,8 +752,19 @@ void TED::changeCharsetBank()
 	}
 	unsigned int offset = (Ram[0xFF13] << 8) & tmp;
 	charrambank = Ram + offset;
-	charrombank = rom[0] + (charbank & (0x7800 | (tmp & 0x0400)));
+	charrombank = ((charbank & 0x4000) ? actromhi : actromlo) + (charbank & (0x3800 | (tmp & 0x0400)));
 	cset = charrom ? charrombank : charrambank;
+}
+
+// bitmap data comes from RAM or from the ROM bank selected by $FDDx
+void TED::changeBitmapBank()
+{
+	const unsigned int base = (Ram[0xFF12] & 0x38) << 10;
+
+	if (charrom)
+		grbank = ((base & 0x4000) ? actromhi : actromlo) + (base & 0x3000);
+	else
+		grbank = Ram + base;
 }
 
 inline bool TED::checkIllegalScreenMode()
@@ -1005,12 +1029,12 @@ void TED::Write(unsigned int addr, unsigned char value)
 						case 0xFF12:
 							if ((value ^ Ram[0xFF12]) & 3)
 								writeSoundReg(CycleCounter, 4, value & 3);
+							Ram[0xFF12]=value;
 							// if the 2nd bit is set the chars are read from ROM
 							charrom=(value&0x04) != 0;
-							grbank = charrom ? rom[0] + (((value & 0x38) << 10) & 0x7000) : (Ram + ((value & 0x38) << 10));
+							changeBitmapBank();
 							checkIllegalScreenMode();
 							cset = charrom ? charrombank : charrambank;
-							Ram[0xFF12]=value;
 							return;
 						case 0xFF13:
 							// the 0th bit is not writable, it indicates if the ROMs are on
@@ -1036,7 +1060,7 @@ void TED::Write(unsigned int addr, unsigned char value)
 							return;
 						case 0xFF14:
 							Ram[0xFF14]=value;
-							VideoBase = Ram+(((value&0xF8)<<8)&RAMMask);
+							changeVideoBase();
 							return;
 						case 0xFF15:
 							ecol[0]=bmmcol[0]=mcol[0]=value&0x7F;
@@ -1109,11 +1133,13 @@ void TED::Write(unsigned int addr, unsigned char value)
 							Ram[0xFF13]|=0x01;
 							RAMenable=false;
 							ChangeMemBankSetup();
+							changeVideoBase();
 							return;
 						case 0xFF3F :
 							Ram[0xFF13]&=0xFE;
 							RAMenable=true;
 							ChangeMemBankSetup();
+							changeVideoBase();
 							return;
 					}
 					actram[addr&RAMMask] = value;
@@ -1158,6 +1184,9 @@ void TED::Write(unsigned int addr, unsigned char value)
 							actromlo = rom[addr&0x03];
 							actromhi = rom[(addr&0x0c)>>2] + 0x4000;
 							ChangeMemBankSetup();
+							changeVideoBase();
+							changeCharsetBank();
+							changeBitmapBank();
 							return;
 						case 0xFDE:
 							if ((addr & 0xE) == 4) {
@@ -1258,14 +1287,14 @@ void TED::readState()
 	beamx=0;
 	scrptr=screen;
 	charrambank=Ram+charbank;
-	charrombank = rom[0] + (charbank & 0x7C00);
+	charrombank = ((charbank & 0x4000) ? actromhi : actromlo) + (charbank & 0x3C00);
 	(charrom) ? cset = charrombank : cset = charrambank;
 	ChangeMemBankSetup();
 	ecol[0] = bmmcol[0] = mcol[0];
 	ecol[1] = bmmcol[3] = mcol[1];
 	ecol[2] = mcol[2];
-	grbank = charrom ? rom[0] + (((Ram[0xFF12] & 0x38) << 10) & 0x7000) : (Ram + ((Ram[0xFF12] & 0x38) << 10));
-	VideoBase = Ram + (((Ram[0xFF14] & 0xF8) << 8) & RAMMask);
+	changeBitmapBank();
+	changeVideoBase();
 	checkIllegalScreenMode();
 }
 
@@ -1657,7 +1686,9 @@ inline void TED::newLine()
 	beamx = 0;
 	
 	flushBuffer(CycleCounter, TED_SOUND_CLOCK);
-	switch (beamy) {
+	// the line events follow the latched counter: a write to $FF1C/$FF1D in cycle 113
+	// only changes the count the next line starts from
+	switch (ff1d_latch) {
 
 		case 4:
 			if (!fltscr && displayEnable) ScreenOn = true;
@@ -1685,8 +1716,8 @@ inline void TED::newLine()
 		case 205:
 			if (!dmaFetchCountStart)
 				CharacterCountReload = 0x03FF;
-			// cursor phase counter in TED register $1F
-			if ((++crsrphase&0x0F) == 0x0F)
+			// cursor phase counter in TED register $1F, the blink flips on overflow
+			if ((++crsrphase&0x0F) == 0x00)
 				crsrblinkon ^= 0xFF;
 			break;
 
@@ -1918,7 +1949,7 @@ void TED::ted_process(const unsigned int continuous)
 
 			case 113:
 				// End of screen?
-				if (beamy == (ntscMode ? 261 : 311))
+				if (beamy == ((Ram[0xFF07] & 0x40) ? 261 : 311))
 					CharacterPositionReload = 0;
 				beamy = ff1d_latch;
 				break;
@@ -2279,7 +2310,7 @@ inline void TEDFAST::dmaLineBased()
 	if (beamy == 204) {
 		clockingState = CLK_BORDER;
 		externalFetchWindow = false; // -?
-	} else if (beamy == (ntscMode ? 261 : 311)) {
+	} else if (beamy == ((Ram[0xFF07] & 0x40) ? 261 : 311)) {
 		CharacterPositionReload = CharacterPosition = 0;
 		charPosLatchFlag = false;
 		if (endOfScreen) {

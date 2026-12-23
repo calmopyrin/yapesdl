@@ -144,6 +144,7 @@ class TED : public CSerial , public MemoryHandler, public SoundSource, public Sa
 
 	unsigned char Ram[RAMSIZE];
 	void ChangeMemBankSetup();
+	void changeVideoBase();
 
 
 	// timer stuff
@@ -257,6 +258,7 @@ protected:
 	int		rvsmode, grmode, ecmode;
 	int		scrattr, charbank;
 	void	changeCharsetBank();
+	void	changeBitmapBank();
 	bool	checkIllegalScreenMode();
 	void	checkScreenArea();
 	unsigned char getBusData();
