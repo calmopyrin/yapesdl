@@ -631,6 +631,9 @@ inline void SIDsound::SIDVoice::doEnvelopeGenerator(const unsigned int cycles)
 					if (envCurrLevel == 0xff) {
 						egState = EG_DECAY;
 						envRate = envDecay;
+					} else if (envCurrLevel == 0) {
+						// wrapped from 0xff: frozen at zero until the next attack
+						envCounterEnabled = 0;
 					}
 				} else {
 					envCurrLevel = (envCurrLevel - 1) & 0xFF;
