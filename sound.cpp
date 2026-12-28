@@ -3,6 +3,9 @@
 #include <string.h>
 #include <math.h>
 #include "sound.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 //#define LOG_AUDIO
 #ifndef __EMSCRIPTEN__
@@ -18,8 +21,19 @@ static SDL_AudioSpec obtained, *audiohwspec = NULL;
 //
 static const unsigned int bufLenInMsec[] = { 20, 50, 100, 200, 10 };
 static unsigned int bufLenIndex = 0;
+#ifdef __EMSCRIPTEN__
+// The main loop keeps the queue around WEB_QUEUE_TARGET_FRAGS, so topping it up
+// and dropping samples are only needed after a stall.
+#define WEB_MIN_BUFFER_LENGTH 2048
+#define WEB_QUEUE_TARGET_FRAGS 2
+static int bufferLatencyInFrags = 1;
+static int bufferMaxLeadInFrags = 8;
+static int bufferSkipLimitInFrags = 6;
+#else
 static int bufferLatencyInFrags = 2;
 static int bufferMaxLeadInFrags = 5;
+static int bufferSkipLimitInFrags = 2;
+#endif
 static unsigned int BufferLengthInMsec = 20;
 //
 static unsigned int	MixingFreq = SAMPLE_FREQ;
@@ -156,7 +170,7 @@ static void updateAudio(unsigned int nrsamples)
 	}
 
 	if (sndBufferPos + nrsamples >= BufferLength) {
-		if (getLeadInFrags() > SND_LATENCY_IN_FRAGS) {
+		if (getLeadInFrags() > bufferSkipLimitInFrags) {
 #ifdef LOG_AUDIO
 			fprintf(stderr, "Skipping a frag.\n");
 #endif
@@ -223,6 +237,21 @@ void sound_reset_clock()
 	lastSamplePos = 0;
 }
 
+ClockCycle sound_get_clock()
+{
+	return lastUpdateCycle;
+}
+
+void sound_set_clock(ClockCycle cycle, ClockCycle now, unsigned int frq)
+{
+	// everything from there on is rendered at once
+	if (cycle > now || now - cycle > frq / 10)
+		cycle = now;
+	lastUpdateCycle = cycle;
+	lastSamplePos = 0;
+	lastSamplePos = getNrOfSamplesToGenerate(cycle, frq);
+}
+
 // Emscripten requires audio buffers to be cleaned when stopped
 void sound_reset()
 {
@@ -240,6 +269,9 @@ void init_audio(unsigned int sampleFrq)
 	BufferLengthInMsec = bufLenInMsec[bufLenIndex];
 	BufferLength = calibrateAudioBufferSize(BufferLengthInMsec, MixingFreq);
 	if (BufferLength < 512) BufferLength = 512;
+#ifdef __EMSCRIPTEN__
+	if (BufferLength < WEB_MIN_BUFFER_LENGTH) BufferLength = WEB_MIN_BUFFER_LENGTH;
+#endif
 
 	desired.freq		= MixingFreq;
 	desired.format		= AUDIO_S16;
@@ -291,6 +323,32 @@ void init_audio(unsigned int sampleFrq)
 	lastSamplePos = 0;
 	sound_resume();
 }
+
+#ifdef __EMSCRIPTEN__
+double sound_frame_scale()
+{
+	static double level = -1.0; // smoothed queue length in samples
+
+	// the queue is only drained while the browser lets the sound play
+	const bool playing = sndWriteBufferPtr && soundEnabled && !soundPaused && EM_ASM_INT({
+		var sdl = Module["SDL2"];
+		return sdl && sdl.audioContext && sdl.audioContext.state === "running" ? 1 : 0;
+	});
+	if (!playing) {
+		level = -1.0;
+		return 1.0;
+	}
+	const double target = (double) (WEB_QUEUE_TARGET_FRAGS * BufferLength);
+	const double queued = SDL_GetQueuedAudioSize(dev) / 2 + sndBufferPos;
+	level = level < 0.0 ? queued : level * 0.95 + queued * 0.05;
+	// almost empty: catch up quickly
+	if (queued < target / 4)
+		return 0.97;
+	// otherwise stay within 0.5%, which does not change the pitch audibly
+	const double adjust = (level - target) / (10.0 * MixingFreq);
+	return 1.0 + (adjust > 0.005 ? 0.005 : adjust < -0.005 ? -0.005 : adjust);
+}
+#endif
 
 void sound_pause()
 {

@@ -1,7 +1,5 @@
 (function () {
   "use strict";
-  if (window.__yapeTouch) return;
-  window.__yapeTouch = true;
 
   var M = (typeof Module !== "undefined") ? Module : (window.Module = {});
 
@@ -10,8 +8,7 @@
   var DOUBLE_TAP = 450;     // ms; a second tap within this time locks the modifier
   var AUTOFIRE_MS = 80;
 
-  var VK = { SHIFT: 160, CBM: 162, CTRL: 163, ENTER: 13, INSERT: 45,
-             UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39,
+  var VK = { INSERT: 45, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39,
              PAD0: 96, PAD2: 98, PAD4: 100, PAD6: 102, PAD8: 104 };
 
   // Windows virtual-key -> [KeyboardEvent.code, KeyboardEvent.key]
@@ -120,6 +117,7 @@
     press(vk);
     setTimeout(function () { release(vk); }, MIN_HOLD);
   }
+
   var sticky = new Map(); // vk -> { state: off|holding|latch|lock, t, tapAt, used }
   function stickyOf(vk) {
     var s = sticky.get(vk);
@@ -149,7 +147,7 @@
     sticky.forEach(function (s, vk) { s.state = "off"; paintSticky(vk); });
     pointerSets.clear();
     stopAllRepeats();
-    stickReset();
+    dpadReset();
     fireReset();
     document.querySelectorAll(".is-down").forEach(function (el) { el.classList.remove("is-down"); });
   }
@@ -316,15 +314,15 @@
   }
 
   // ---------------------------------------------------------------- joystick
-  var stickEl, fireEl;
+  var dpadEl, fireEl;
   var arrowKeys = { up: VK.UP, down: VK.DOWN, left: VK.LEFT, right: VK.RIGHT };
   var padKeys = { up: VK.PAD8, down: VK.PAD2, left: VK.PAD4, right: VK.PAD6 };
   var dirKeys = { up: 0, down: 0, left: 0, right: 0 };   // key currently held for each direction
-  // Arrows are cursor keys to the emulated machine. Mapped to a joystick port the stick sends
+  // Arrows are cursor keys to the emulated machine. Mapped to a joystick port the D-pad sends
   // numpad keys, which only the joystick reads; in the menu or with no mapping it sends arrows.
   function wantArrows() { return menuActive || joyMode === 0; }
   var dirs = { up: false, down: false, left: false, right: false };
-  var stickPointer = null;
+  var dpadPointer = null;
   var repeats = new Map();
 
   function stopRepeat(vk) {
@@ -367,7 +365,7 @@
   }
   var cellNames = [["up", "left"], ["up"], ["up", "right"], ["left"], [], ["right"], ["down", "left"], ["down"], ["down", "right"]];
   function dpadUpdate(e) {
-    var r = stickEl.getBoundingClientRect();
+    var r = dpadEl.getBoundingClientRect();
     var fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
     var next = { up: false, down: false, left: false, right: false };
     // Cells are the thirds of the pad; the finger may slide over them and past the edge.
@@ -375,42 +373,42 @@
     var cy = fy < 0.3333 ? 0 : (fy > 0.6667 ? 2 : 1);
     var cell = cy * 3 + cx;
     cellNames[cell].forEach(function (d) { next[d] = true; });
-    var cells = stickEl.children;
+    var cells = dpadEl.children;
     for (var i = 0; i < cells.length; i++) cells[i].classList.toggle("on", i === cell && cell !== 4);
     setDirs(next);
   }
-  function stickReset() {
-    stickPointer = null;
-    if (stickEl) Array.prototype.forEach.call(stickEl.children, function (c) { c.classList.remove("on"); });
+  function dpadReset() {
+    dpadPointer = null;
+    if (dpadEl) Array.prototype.forEach.call(dpadEl.children, function (c) { c.classList.remove("on"); });
     setDirs({ up: false, down: false, left: false, right: false });
   }
-  function initStick() {
-    stickEl.addEventListener("pointerdown", function (e) {
-      if (stickPointer !== null) return;
+  function initDpad() {
+    dpadEl.addEventListener("pointerdown", function (e) {
+      if (dpadPointer !== null) return;
       e.preventDefault();
       unlockAudio();
-      try { stickEl.setPointerCapture(e.pointerId); } catch (_) {}
-      stickPointer = e.pointerId;
+      try { dpadEl.setPointerCapture(e.pointerId); } catch (_) {}
+      dpadPointer = e.pointerId;
       buzz();
       dpadUpdate(e);
     });
-    stickEl.addEventListener("pointermove", function (e) {
-      if (e.pointerId !== stickPointer) return;
+    dpadEl.addEventListener("pointermove", function (e) {
+      if (e.pointerId !== dpadPointer) return;
       e.preventDefault();
       dpadUpdate(e);
     });
-    function end(e) { if (e.pointerId === stickPointer) stickReset(); }
-    stickEl.addEventListener("pointerup", end);
-    stickEl.addEventListener("pointercancel", end);
-    stickEl.addEventListener("lostpointercapture", end);
-    stickEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    function end(e) { if (e.pointerId === dpadPointer) dpadReset(); }
+    dpadEl.addEventListener("pointerup", end);
+    dpadEl.addEventListener("pointercancel", end);
+    dpadEl.addEventListener("lostpointercapture", end);
+    dpadEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
 
-  var joyMode = 3, fireKey = VK.PAD0;
+  var joyMode = 3;
+  var fireKey = VK.PAD0;
   var firePointer = null, autofire = false, autoTimer = 0, autoOn = false;
   function fireDown() {
     if (menuActive) { tapKey(VK.INSERT); return; }
-    fireKey = VK.PAD0;
     press(fireKey);
     if (autofire) {
       autoOn = true;
@@ -500,7 +498,7 @@
       var name = joyNames[mode & 3];
       joyBtn.textContent = "Joy: " + name;
       joyBtn.setAttribute("aria-pressed", String((mode & 3) !== 0));
-      joyBtn.title = "Joystick mapping: " + name + (mode & 3 ? "" : " (stick acts as cursor keys)") + ". Tap to change (Alt+I).";
+      joyBtn.title = "Joystick mapping: " + name + (mode & 3 ? "" : " (D-pad acts as cursor keys)") + ". Tap to change (Alt+I).";
       if (joyShown) toast("Joystick: " + name + ((mode & 3) ? "" : " (cursor keys)"));
       joyShown = true;
     };
@@ -539,20 +537,12 @@
     if (e.ctrlKey || e.metaKey) return;
     if (blocked[e.code]) e.preventDefault();
   }
-  window.KeyCheck = keepBrowserOut;
 
   // ---------------------------------------------------------------- start
   function init() {
-    // only the shell page has the controls; on any other page leave everything to SDL
-    if (!document.getElementById("virtual-keyboard") || !document.getElementById("dpad")) return;
-    // ?bare turns off every page behaviour except the browser-key blocker, for A/B tests.
-    if (/[?&]bare\b/.test(location.search)) {
-      document.addEventListener("keydown", keepBrowserOut);
-      return;
-    }
     canvas = document.getElementById("canvas");
     toastEl = document.getElementById("toast");
-    stickEl = document.getElementById("dpad");
+    dpadEl = document.getElementById("dpad");
     fireEl = document.getElementById("fire");
 
     var kb = document.getElementById("virtual-keyboard");
@@ -563,7 +553,7 @@
       kb.appendChild(line);
     });
 
-    initStick();
+    initDpad();
     initFire();
     bindToolbar();
 

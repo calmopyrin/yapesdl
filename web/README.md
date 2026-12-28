@@ -12,8 +12,7 @@ The web build has its own page and touch layer instead of Emscripten's default `
 The `Release|Emscripten` and `ReleaseEmbedPrg|Emscripten` configurations of
 `YapeSDL.VS14.Ems.vcxproj` add to the link step:
 
-&#x20;   --shell-file "$(ProjectDir)web\\shell.html" --pre-js "$(ProjectDir)web\\yape-touch.js"
-
+    --shell-file "$(ProjectDir)web\shell.html" --pre-js "$(ProjectDir)web\yape-touch.js"
 
 The output goes to `Emscripten/<configuration>/`, which is not under version control.
 Publish `YapeSDL.html`, `.js`, `.wasm` and `.data` together, from the same build: a stale mix fails
@@ -27,57 +26,45 @@ Visual Studio does not relink when only the files in `web/` change; touch `main.
 Debugging page uses the **Local Windows Debugger**. Set it for both Emscripten configurations.
 The page must be served over http: opening `YapeSDL.html` from disk does not work.
 
-## Trying the page without relinking
-
-&#x20;   python web/make-dev-page.py
-
-
-writes `index.html` and a copy of `yape-touch.js` into `Emscripten/ReleaseEmbedPrg`, for use with an
-existing `YapeSDL.js`. Features that need emulator changes (menu state, joystick mapping, toolbar
-commands) need a rebuilt emulator.
-
-`?bare` on the page URL turns off everything except blocking the browser's own shortcuts, for A/B tests.
-
 ## Controls
 
 * **Top row**
-
   * **Reset**: hard reset. It clears RAM, resets the memory banks and reloads the ROMs of the current machine.
   * **Menu**: opens or closes the emulator menu.
   * **Pause**.
   * **Joy**: shows the joystick mapping and cycles it: none, port 1, port 2, both.
-With none, the D-pad acts as cursor keys.
+    With none, the D-pad acts as cursor keys.
   * Full screen.
 * **D-pad**: 3x3 pad. Slide a finger across the cells for directions and diagonals.
-In the menu, up/down repeat, right enters and left goes back.
+  In the menu, up/down repeat, right enters and left goes back.
 * **FIRE**: the joystick fire button. In the menu it starts the selected file (like Shift+ENTER).
-`Auto` toggles autofire, the arrows button swaps the pad and fire sides.
+  `Auto` toggles autofire, the arrows button swaps the pad and fire sides.
 * **Keyboard**: collapsible panel with the Plus/4 keys.
-Tap SHIFT, C= or CTRL once to latch it for the next key, twice to lock it, or hold it for a momentary press.
+  Tap SHIFT, C= or CTRL once to latch it for the next key, twice to lock it, or hold it for a momentary press.
 * Every key stays down at least 70 ms so the 50/60 Hz keyboard scan sees short taps.
 * On phones in portrait the pads and keys are smaller and the footer hint is hidden; the keyboard
-hint is below the keyboard. The page scrolls if the keyboard does not fit.
-* Settings (autofire, pad side, ...) are stored in `localStorage` under `yape.\*`.
+  hint is below the keyboard. The page scrolls if the keyboard does not fit.
+* Settings (autofire, pad side, ...) are stored in `localStorage` under `yape.*`.
 
 ## How the page talks to the emulator
 
-**Page to emulator.** The toolbar posts commands as `SDL\_USEREVENT`s: `Module.\_yapeUserCommand(cmd)`
-(in `main.cpp`) pushes the event and `poll\_events` runs it. The command numbers are
+**Page to emulator.** The toolbar posts commands as `SDL_USEREVENT`s: `Module._yapeUserCommand(cmd)`
+(in `main.cpp`) pushes the event and `poll_events` runs it. The command numbers are
 `enum UserCommand` in `interface.h`; `CMD` in `yape-touch.js` must match it.
 
 |Command|Value|Action|
 |-|-|-|
-|`USERCMD\_HARD\_RESET`|1|`machineReset(3)`|
-|`USERCMD\_MENU`|2|open or close the menu|
-|`USERCMD\_PAUSE`|3|pause / resume|
-|`USERCMD\_SWAP\_JOY`|4|cycle the joystick mapping|
+|`USERCMD_HARD_RESET`|1|`machineReset(3)`|
+|`USERCMD_MENU`|2|open or close the menu|
+|`USERCMD_PAUSE`|3|pause / resume|
+|`USERCMD_SWAP_JOY`|4|cycle the joystick mapping|
 
 A command that arrives while the menu is open closes the menu and is run afterwards
-(`UI::wait\_events` in `interface.cpp`); MENU only closes it.
+(`UI::wait_events` in `interface.cpp`); MENU only closes it.
 
 **Keys.** The keyboard, D-pad and FIRE inject DOM `KeyboardEvent`s on the canvas; SDL reads them like
-a real keyboard. Keys send the PC keys that the Plus/4 matrix in `keyboard.cpp` reads: ESC = ```,
-@ = \[, \* = , ; = ', : = ;, + = -, - = =, = = ], POUND = End, HELP = F4, RUN/STOP = Tab,
+a real keyboard. Keys send the PC keys that the Plus/4 matrix in `keyboard.cpp` reads: ESC = `` ` ``,
+`@` = `[`, `*` = `\`, `;` = `'`, `:` = `;`, `+` = `-`, `-` = `=`, `=` = `]`, POUND = End, HELP = F4, RUN/STOP = Tab,
 C= = left Ctrl, CTRL = right Ctrl.
 
 The emulator reads the arrow keys as cursor keys, so with a joystick port mapped the D-pad and FIRE
@@ -88,9 +75,9 @@ extra joystick source in the web build only. With no mapping, or in the menu, th
 (`setMainLoop`), and `Module.onJoyChange(mode)` when the joystick mapping changes and at startup
 (0 none, 1 port 1, 2 port 2, 3 both).
 
-## Known issue: crackling sound in Chrome and Edge
+## Frame pacing and sound
 
-While music plays and keys are pressed, the sound can crackle in Chromium-based browsers; Firefox is fine.
-SDL2 on Emscripten plays through a `ScriptProcessorNode` that runs on the main thread, so a busy main
-thread starves it. An AudioWorklet output was tried and did not help, so it is not part of the repository.
-
+SDL2 on Emscripten plays sound from a callback on the browser's main thread, so the emulator must never
+wait there. `mainLoop()` runs the frames that are due (`ad_frame_due()` in `archdep.cpp`) and returns.
+`sound_frame_scale()` in `sound.cpp` changes the frame length by up to 0.5% to keep the sound queue at a
+steady level, so that samples are dropped or added only after a stall, such as a tab in the background.

@@ -53,10 +53,17 @@ extern void init_audio(unsigned int sampleFrq = SAMPLE_FREQ);
 extern void close_audio();
 // Opens the audio device at the configured rate and sets the sound sources to the rate obtained
 extern void open_audio();
+#ifdef __EMSCRIPTEN__
+// Factor for the length of the next frame that keeps the sound queue at a steady level
+extern double sound_frame_scale();
+#endif
 extern void sound_pause();
 extern void sound_resume();
 extern void sound_reset();
 extern void sound_reset_clock();
+// the machine cycle the sound has been rendered up to, and going on from there
+extern ClockCycle sound_get_clock();
+extern void sound_set_clock(ClockCycle cycle, ClockCycle now, unsigned int frq);
 extern void sound_change_freq(unsigned int &newFreq);
 extern void flushBuffer(ClockCycle cycle, unsigned int frq);
 extern rvar_t soundSettings[];
