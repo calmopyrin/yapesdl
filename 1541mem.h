@@ -33,8 +33,9 @@ public:
 	virtual unsigned char ReadParallelState() { return 0xFF; };
 	inline unsigned char *get_via2pcr() { return &(via[1].pcr); };
 	virtual unsigned char getLED() { return (via[1].prb&0x0C); };
-	// this is for the FRE support
-	virtual void dumpState();
+	virtual const char *getChunkId(unsigned int n) { return n ? NULL : "D41 "; }
+	virtual void syncState(unsigned int n, StateStream &s);
+	virtual void prepareState() { Reset(); }
 	virtual void readState();
 	void setByteReadyEdgeIRQ();
 	static void byteReadyEdgeCallback(void* param);

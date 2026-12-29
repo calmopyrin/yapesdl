@@ -109,6 +109,12 @@ enum {
 
 IecFakeSerial::IecFakeSerial(unsigned int DevNr, CIECDevice *iecDev) : CSerial(DevNr), iecDevice(iecDev)
 {
+	dev_nr = DevNr;
+	resetBus();
+}
+
+void IecFakeSerial::resetBus()
+{
 	atnInLine = ATN_HI;
 	oldAtnLine = ATN_HI;
 	state = IEC_STATE_IDLE;
@@ -117,12 +123,14 @@ IecFakeSerial::IecFakeSerial(unsigned int DevNr, CIECDevice *iecDev) : CSerial(D
 	clkLine = CLK_HI;
 	dataLine = DATA_HI;
 	errorState = ST_OK;
-	dev_nr = DevNr;
 	dataTransfered = 0;
 	bitCounter = 0;
-	cycleCount = 0;
+	cycleCount = timeout = 0;
+	addr = secondaryAddress = secondaryAddress_prev = 0;
+	io_byte = 0;
 
 	namePtr = nameBuffer;
+	nameLength = 0;
 }
 
 void IecFakeSerial::interpretIecByte()

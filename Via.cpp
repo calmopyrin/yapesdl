@@ -184,3 +184,27 @@ void Via::reset()
 	pb67 = 0;
 	t1latch = false;
 }
+
+void Via::syncState(StateStream &s)
+{
+	s.u8(pra);
+	s.u8(ddra);
+	s.u8(prb);
+	s.u8(ddrb);
+	s.u16(t1c);
+	s.u16(t1l);
+	s.u16(t2c);
+	s.u16(t2l);
+	s.u8(t1t);
+	s.u8(t2t);
+	s.u8(t1r);
+	s.u8(t2r);
+	s.u8(sr);
+	s.u8(acr);
+	s.u8(pcr);
+	s.u8(ifr);
+	s.u8(ier);
+	s.u8(pb67);
+	s.flag(t1latch);
+	s.bytes(reg, sizeof(reg));
+}

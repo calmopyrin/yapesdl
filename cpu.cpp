@@ -81,23 +81,47 @@ unsigned int CPU::getcins()
 	return (currins==0) ?  getMem().Read((PC-1)&0xFFFF) : currins&0xFF;
 }
 
-void CPU::dumpState()
+const char *CPU::getChunkId(unsigned int n)
 {
-	saveVar(&currins,sizeof(currins));
-	saveVar(&nextins,sizeof(nextins));
-	saveVar(&ptr,sizeof(ptr));
-	saveVar(&PC,sizeof(PC));
-	saveVar(&cycle,sizeof(cycle));
-	saveVar(&SP,sizeof(SP));
-	saveVar(&ST,sizeof(ST));
-	saveVar(&AC,sizeof(AC));
-	saveVar(&X,sizeof(X));
-	saveVar(&Y,sizeof(Y));
-	saveVar(&IRQcount, sizeof(IRQcount));
-	saveVar(&irq_sequence, sizeof(irq_sequence));
-	saveVar(&nmiLevel, sizeof(nmiLevel));
-	saveVar(&irqVector, sizeof(irqVector));
-	saveVar(&cpu_jammed, sizeof(cpu_jammed));
+	static const char *id[] = { "CPU ", "YCPU" };
+	return n < 2 ? id[n] : NULL;
+}
+
+void CPU::syncState(unsigned int n, StateStream &s)
+{
+	if (n == 0) {
+		s.u16(PC);
+		s.u8(AC);
+		s.u8(X);
+		s.u8(Y);
+		s.u8(SP);
+		s.u8(ST);
+		s.flag(cpu_jammed);
+	} else {
+		s.u8(currins);
+		s.u8(nextins);
+		s.u8(farins);
+		s.u16(ptr);
+		s.u8(cycle);
+		s.u32(IRQcount);
+		s.u8(irq_sequence);
+		s.u8(nmiLevel);
+		s.u16(irqVector);
+	}
+}
+
+void CPU::prepareState()
+{
+	cycle = IRQcount = 0;
+	irq_sequence = 0;
+	irqVector = INTERRUPT_IRQ;
+	nmiLevel = 0;
+	currins = nextins = farins = 0;
+	ptr = 0;
+	cpu_jammed = false;
+#if CPU_BREAKPOINTS
+	bpHit = false;
+#endif
 }
 
 void CPU::readState()
@@ -967,6 +991,7 @@ DRIVECPU::DRIVECPU(MemoryHandler *memhandler, unsigned char *irqreg, unsigned ch
 	char cpuid[8];
 	sprintf(cpuid, "CPU%u", id);
 	setId(cpuid);
+	setUnit(id);
 
 	irq_sequence = 0;
 	IRQcount = 0;

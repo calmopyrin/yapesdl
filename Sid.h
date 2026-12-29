@@ -49,8 +49,8 @@ public:
 		cyclesAhead = 0;
 	}
 #endif
-	// this is for the FRE support
-	virtual void dumpState();
+	virtual const char *getChunkId(unsigned int n) { return n ? NULL : "SID "; }
+	virtual void syncState(unsigned int n, StateStream &s);
 	virtual void readState();
 	//
 	inline void updateState(unsigned int cyclesToDo);

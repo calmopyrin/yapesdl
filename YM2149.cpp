@@ -1,4 +1,5 @@
 #include "YM2149.h"
+#include "SaveState.h"
 
 YM2149::YM2149(unsigned int sampleRate_)
 {
@@ -56,4 +57,15 @@ void YM2149::write(unsigned int reg, unsigned char value)
 unsigned char YM2149::read(unsigned int reg)
 {
 	return PSG_readReg(ym2149, ym2149RegSelect);
+}
+
+void YM2149::syncState(StateStream &s)
+{
+	s.u8(ym2149RegSelect, 0x0F);
+	for (unsigned int i = 0; i < 16; i++) {
+		unsigned int value = PSG_readReg(ym2149, i);
+		s.u8(value);
+		if (s.isLoading())
+			PSG_writeReg(ym2149, i, value);
+	}
 }

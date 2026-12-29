@@ -140,35 +140,114 @@ FdcGcr::~FdcGcr()
 		delete[] gcrData;
 }
 
-void FdcGcr::dumpState()
+unsigned int FdcGcr::getFileCrc(const char *fname)
 {
-	unsigned int tmp;
+	unsigned char buffer[4096];
+	unsigned int crc = 0;
+	size_t r;
+	FILE *fp = fopen(fname, "rb");
 
-	saveVar(imageName, sizeof(imageName));
-	saveVar(&imageType, sizeof(imageType));
-	saveVar(&NrOfTracks, sizeof(NrOfTracks));
-	saveVar(&NrOfSectors, sizeof(NrOfSectors));
-	saveVar(&gcrCurrentBitcount, sizeof(gcrCurrentBitcount));
-	saveVar(&gcrCurrentBitRate, sizeof(gcrCurrentBitRate));
-	saveVar(&currentHalfTrack, sizeof(currentHalfTrack));
-	saveVar(gcrData, GCR_DISK_SIZE);
-	tmp = (unsigned int) (gcrPtr - gcrData);
-	saveVar(&tmp, sizeof(tmp));
-	tmp = (unsigned int)(gcrTrackBegin - gcrData);
-	saveVar(&tmp, sizeof(tmp));
-	tmp = (unsigned int)(gcrTrackEnd - gcrData);
-	saveVar(&tmp, sizeof(tmp));
-	saveVar(&byteLatched, sizeof(byteLatched));
-	saveVar(&byteWritten, sizeof(byteWritten));
-	saveVar(&byteWritten, sizeof(byteWritten));
-	saveVar(&motorSpinning, sizeof(motorSpinning));
-	saveVar(&isDiskInserted, sizeof(isDiskInserted));
-	saveVar(&isImageWriteProtected, sizeof(isImageWriteProtected));
-	saveVar(&isDiskSwapped, sizeof(isDiskSwapped));
-	saveVar(&isDiskCorrupted, sizeof(isDiskCorrupted));
-	saveVar(&isImageChanged, sizeof(isImageChanged));
-	saveVar(&writeMode, sizeof(writeMode));
-	saveVar(&spinFactor, sizeof(spinFactor));
+	if (!fp)
+		return 0;
+	while ((r = fread(buffer, 1, sizeof(buffer), fp)) > 0)
+		crc = SaveState::crc32(buffer, (unsigned int) r, crc);
+	fclose(fp);
+	return crc;
+}
+
+void FdcGcr::syncState(unsigned int n, StateStream &s)
+{
+	unsigned int headPos = (unsigned int) (gcrPtr - gcrTrackBegin);
+	unsigned int halfTrack = currentHalfTrack;
+	unsigned int imageCrc = 0;
+	unsigned int oldDiskCrc = 0;
+	unsigned int i;
+	bool inserted = isDiskInserted;
+	char oldName[sizeof(imageName)] = "";
+
+	if (s.isLoading()) {
+		// the disk in the drive goes out, with everything written to it saved
+		if (inserted && imageName[0]) {
+			oldDiskCrc = crc32(gcrData, GCR_DISK_SIZE);
+			strcpy(oldName, imageName);
+		}
+		closeDiskImage();
+	} else if (inserted)
+		imageCrc = getFileCrc(imageName);
+
+	s.flag(motorSpinning);
+	s.u32(gcrCurrentBitcount);
+	s.u32(gcrCurrentBitRate);
+	s.u8(halfTrack);
+	s.u16(headPos);
+	s.u8(byteLatched);
+	s.u8(byteWritten);
+	s.u8(writeMode);
+	s.flag(isSyncEnabled);
+	s.u32(rngState);
+	if (!rngState)
+		rngState = 1;
+	s.flag(isDiskSwapped);
+	s.flag(inserted);
+	if (inserted) {
+		s.text(imageName, sizeof(imageName));
+		s.u32(imageCrc);
+		s.u8(imageType, DISK_G64);
+		s.u8(id1);
+		s.u8(id2);
+		s.u8(NrOfTracks, MAX_G64_TRACKS, 35);
+		if (imageType != DISK_G64 && NrOfTracks > MAX_NUM_TRACKS)
+			NrOfTracks = 35;
+		s.u16(NrOfSectors);
+		s.flag(isImageWriteProtected);
+		s.flag(isImageChanged);
+		s.flag(isDiskCorrupted);
+		for (i = 0; i < MAX_G64_TRACKS; i++) {
+			s.u16(g64TrackSize[i], GCR_MAX_TRACK_SIZE, GCR_MAX_TRACK_SIZE);
+			s.u8(gcrBitsPerClock[i]);
+		}
+		s.bytes(gcrData, GCR_DISK_SIZE);
+	}
+	if (s.isLoading()) {
+		isDiskInserted = inserted;
+		// The disk goes back to its file later, unless the file has changed since:
+		// then the snapshot must not overwrite it with an older state. It may also be
+		// the disk that has just been saved.
+		if (inserted && imageName[0] && getFileCrc(imageName) != imageCrc) {
+			if (!strcmp(oldName, imageName) && crc32(gcrData, GCR_DISK_SIZE) == oldDiskCrc) {
+				isImageChanged = false;
+			} else {
+				imageName[0] = 0;
+				setMessage("disk image has changed, writes are not saved to it");
+			}
+		}
+		const unsigned int maxHalfTrack = imageType == DISK_G64 && inserted ? MAX_G64_TRACKS + 1 : MAX_NUM_TRACKS * 2;
+		if (halfTrack < 2 || halfTrack > maxHalfTrack)
+			halfTrack = 2;
+		if (!inserted)
+			imageType = DISK_D64;
+		updateTrackPointers(halfTrack);
+		gcrPtr = gcrTrackBegin;
+		if (headPos < (unsigned int) (gcrTrackEnd - gcrTrackBegin))
+			gcrPtr += headPos;
+	}
+#ifdef FDC_CYCLE_BASED
+	s.u32(bitAccumulator);
+	s.u32(currentSpeedZoneTarget);
+	if (!currentSpeedZoneTarget)
+		currentSpeedZoneTarget = 4000;
+	s.u8(bitOffset, 7);
+	s.flag(inSync);
+	s.u32(diskPhase, 3199999);
+	s.u8(ue7Counter, 15);
+	s.u8(ue7Dcba, 3);
+	s.u8(uf4Counter, 15);
+	s.u16(lastReadData);
+	s.u8(bitCounter, 7);
+	s.u32(frRandCount);
+	s.u8(cycleTick, 15);
+	s.u8(soDelay);
+#endif
 }
 
 void FdcGcr::readState()

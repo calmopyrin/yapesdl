@@ -360,7 +360,7 @@ bool start_file(const char *szFile, bool autostart = true)
 		}
 		if (!strcmp(fileext, ".yss")) {
 			fprintf(stderr, "Loading emulator state from %s.\n", szFile);
-			return SaveState::openSnapshot(szFile, false);
+			return snapshotLoad(szFile);
 		}
 		return false;
 	}
@@ -666,15 +666,45 @@ EM_JS(void, download_file, (const char* filename), {
 });
 #endif
 
-void snapshotSave()
+bool snapshotLoad(const char *fname)
 {
-	getSerializedFilename("snapshot", "yss", lastSnapshotName);
-	SaveState::openSnapshot(lastSnapshotName, true);
+	const bool ok = SaveState::openSnapshot(fname, false);
+
+	if (ok)
+		videoStandardChanged();
+	// also when it has been loaded, but something could not be restored
+	if (SaveState::getMessage()[0])
+		PopupMsg(" SNAPSHOT: %s ", SaveState::getMessage());
+	else
+		PopupMsg(" Snapshot loaded ");
+	return ok;
+}
+
+// the next unused numbered name
+std::string snapshotNextName()
+{
+	char name[512];
+
+	return getSerializedFilename("snapshot", "yss", name) ? name : "";
+}
+
+bool snapshotSave(const char *fname)
+{
+	const std::string name = fname ? fname : snapshotNextName();
+
+	if (name.empty() || name.size() >= sizeof(lastSnapshotName))
+		return false;
+	if (!SaveState::openSnapshot(name.c_str(), true)) {
+		PopupMsg(" SNAPSHOT: %s ", SaveState::getMessage());
+		return false;
+	}
+	strcpy(lastSnapshotName, name.c_str());
 	PopupMsg(" Saving snapshot... ");
 	fprintf(stderr, "Saved emulator state to %s.\n", lastSnapshotName);
 #ifdef __EMSCRIPTEN__
 	download_file(lastSnapshotName);
 #endif
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -1135,8 +1165,7 @@ inline static void poll_events(void)
 								snapshotSave();
 								break;
 							case SDLK_F6:
-								if (SaveState::openSnapshot(lastSnapshotName, false))
-									PopupMsg(" Loading %s... ", lastSnapshotName);
+								snapshotLoad(lastSnapshotName);
 								break;
 
 							case SDLK_F8:
@@ -1449,7 +1478,7 @@ static void app_initialise()
 }
 
 /* ---------- MAIN LOOP ---------- */
-static void mainLoop()
+static void mainLoopStep()
 {
 	// hook into the emulation loop if active
 	if (g_bActive) {
@@ -1462,7 +1491,12 @@ static void mainLoop()
 		if (g_inDebug)
 			DebugInfo();
 		ShowFrameRate(g_FrameRate);
+#ifdef __EMSCRIPTEN__
+		// paced by mainLoop
+		if (ad_vsync(false))
+#else
 		if (ad_vsync(!!g_50Hz))
+#endif
 			frameUpdate();
 	} else {
 #ifndef __EMSCRIPTEN__ // does not work in Emscripten
@@ -1470,6 +1504,22 @@ static void mainLoop()
 #endif
 			poll_events();
 	}
+}
+
+static void mainLoop()
+{
+#ifdef __EMSCRIPTEN__
+	if (g_bActive && g_50Hz) {
+		// Run the frames that are due and return to the browser, never wait here.
+		for (int n = 0; n < 3 && g_bActive && g_50Hz && ad_frame_due(); n++) {
+			const double scale = sound_frame_scale();
+			mainLoopStep();
+			ad_frame_done(scale);
+		}
+		return;
+	}
+#endif
+	mainLoopStep();
 }
 
 void setMainLoop(int looptype)

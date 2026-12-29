@@ -158,6 +158,7 @@ void CTrueDrive::ChangeDriveType(unsigned int type)
 		return;
 	if (!FdcGCR) {
 		FdcGCR = new FdcGcr();
+		FdcGCR->setUnit(devNr);
 		FdcGCR->reset();
 	}
 	Fdc = FdcGCR;

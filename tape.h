@@ -51,6 +51,7 @@ class TAP {
 		unsigned char *tapeHeaderRead;
 		unsigned int tapeImageHeaderSize;
 		unsigned int tapeImageSampleRate;
+		int prevSample;
 
 	public:
 		TAP();
@@ -61,6 +62,8 @@ class TAP {
 		void rewind();
 		void changewave(bool wholewave);
 		unsigned int tapeSoFar;
+		// 'cycle' is the machine's present time on the clock of the tape
+		void syncState(class StateStream &s, ClockCycle cycle);
 		//
 		unsigned char readCSTIn(ClockCycle cycle);
 		void writeCSTOut(ClockCycle cycle, unsigned char value);

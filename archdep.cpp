@@ -13,6 +13,9 @@ read 'Copying'.
 
 #include "archdep.h"
 #include <cstdio>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #ifdef _WIN32
 typedef struct IUnknown IUnknown;
@@ -233,6 +236,26 @@ void ad_vsync_init(unsigned int targetfps)
 	nextFrameTime = timeelapsed + (1000 / maxFps);
 	fpsWindowRestart();
 }
+
+#ifdef __EMSCRIPTEN__
+// Frame pacing without waiting: a callback that blocks the browser's main
+// thread also delays the audio callbacks that run there.
+static double nextFrameDue; // msec
+
+bool ad_frame_due()
+{
+	const double now = emscripten_get_now();
+	// start over when too far behind to catch up
+	if (now > nextFrameDue + 100.0)
+		nextFrameDue = now;
+	return now >= nextFrameDue;
+}
+
+void ad_frame_done(double lengthScale)
+{
+	nextFrameDue += frameLength * lengthScale / 1000.0;
+}
+#endif
 
 bool ad_vsync(bool sync)
 {

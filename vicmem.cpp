@@ -153,43 +153,115 @@ void Vicmem::Reset(unsigned int resetLevel)
 	//if (cpuptr)
 		cpuptr.Reset();
 }
-void Vicmem::dumpState()
+
+const char *Vicmem::getChunkId(unsigned int n)
 {
-	// always called during end of screen
-	saveVar(Ram, RAMSIZE);
-	saveVar(serialPort, sizeof(serialPort[0]));
-	saveVar(&beamx, sizeof(beamx));
-	saveVar(&beamy, sizeof(beamy));
-	saveVar(&mcol, sizeof(mcol));
-	saveVar(&videoLatchPhase, sizeof(videoLatchPhase));
-	saveVar(&videoBaseValue, sizeof(videoBaseValue));
-	saveVar(&CharacterWindow, sizeof(CharacterWindow));
-	saveVar(&CharacterPosition, sizeof(CharacterPosition));
-	saveVar(&CharacterPositionReload, sizeof(CharacterPositionReload));
-	saveVar(&SideBorderFlipFlop, sizeof(SideBorderFlipFlop));
-	saveVar(&vertSubCount, sizeof(vertSubCount));
-	saveVar(&blankingState, sizeof(blankingState));
-	saveVar(&blankingState, sizeof(blankingState));
-	saveVar(&TVScanLineCounter, sizeof(TVScanLineCounter));
-	saveVar(&framecol, sizeof(framecol));
-	//
-	saveVar(&vicReg, sizeof(vicReg) / sizeof(vicReg[0]));
-	for (unsigned int i = 0; i < 2; i++) {
-		via[i].reg[0] = via[i].prb;
-		via[i].reg[1] = via[i].pra;
-		via[i].reg[2] = via[i].ddrb;
-		via[i].reg[3] = via[i].ddra;
-		via[i].reg[4] = via[i].reg[6] = via[i].t1l & 0xFF;
-		via[i].reg[5] = via[i].reg[7] = via[i].t1l >> 8;
-		via[i].reg[8] = via[i].t2l & 0xFF;
-		via[i].reg[9] = via[i].t2l >> 8;
-		via[i].reg[0x0B] = via[i].acr;
-		via[i].reg[0x0C] = via[i].pcr;
-		via[i].reg[0x0D] = via[i].ifr;
-		via[i].reg[0x0E] = via[i].ier;
+	static const char *id[] = { "VIC1", "CART", "TAPE" };
+	return n < 3 ? id[n] : NULL;
+}
+
+bool Vicmem::hasChunk(unsigned int n)
+{
+	return n != 1 || cartAttached;
+}
+
+void Vicmem::syncState(unsigned int n, StateStream &s)
+{
+	switch (n) {
+		case 0:
+			syncMachine(s);
+			break;
+		case 1:
+			s.bytes(rom[1], ROMSIZE);
+			break;
+		case 2:
+			// the tape counts double clock cycles
+			tap->syncState(s, CycleCounter * 2);
+			break;
 	}
-	saveVar(&via[0].reg, sizeof(via[0].reg) / sizeof(via[0].reg[0]));
-	saveVar(&via[1].reg, sizeof(via[1].reg) / sizeof(via[1].reg[0]));
+}
+
+TED::delayedEventCallback Vicmem::getDelayedAction(unsigned int n)
+{
+	switch (n) {
+		case 0:
+			return (delayedEventCallback) &Vicmem::updateFirstPixelColor;
+		case 1:
+			return (delayedEventCallback) &Vicmem::updateColorRegs;
+		default:
+			return NULL;
+	}
+}
+
+void Vicmem::syncMachine(StateStream &s)
+{
+	ClockCycle soundClock = sound_get_clock();
+	unsigned int expansionKb = ramExpSizeKb;
+	unsigned int i;
+
+	s.u8(expansionKb);
+	s.flag(cartAttached);
+	if (s.isLoading() && expansionKb <= 35)
+		ramExpSizeKb = expansionKb;
+	s.bytes(Ram, RAMSIZE);
+	s.u8(serialPort[0]);
+	s.u8(irqFlag);
+	s.u64(CycleCounter);
+	via[0].syncState(s);
+	via[1].syncState(s);
+	// VIC registers and what they were set to
+	s.bytes(vicReg, sizeof(vicReg));
+	s.u8(interlaceMode);
+	s.u8(screenOriginX);
+	s.u16(screenOriginY);
+	s.u8(nrOfColumns, 0x7F);
+	s.u8(nrOfRows, 0x7F);
+	s.u8(charHeight, 16, 8);
+	s.u16(scrclr_bit9, 0x200);
+	s.u16(vicCharsetBase);
+	s.u16(videoBaseValue);
+	s.u16(csetmask, 0x0FFF, 0x0FFF);
+	s.u8(charbank);
+	s.u8(reverseMode);
+	s.bytes(mcol, sizeof(mcol));
+	s.bytes(firstmcol, sizeof(firstmcol));
+	s.u32(framecol);
+	s.u32(framecol2);
+	// counters and latches
+	s.u8(beamx, 141);
+	s.u16(beamy, 511);
+	s.u8(x);
+	s.u16(CharacterPosition);
+	s.u16(CharacterPositionReload);
+	s.u8(vertSubCount, 15);
+	s.u16(rowCount);
+	s.u8(latchedColumns, 32);
+	s.u8(latchedRows, 0x7F);
+	s.u8(videoLatchPhase, 7);
+	s.flag(SideBorderFlipFlop);
+	s.flag(CharacterWindow);
+	s.flag(externalFetchWindow);
+	s.bytes(dataRead, sizeof(dataRead));
+	syncBeam(s);
+	syncDelayedAction(s);
+	// sound
+	for (i = 0; i < 4; i++) {
+		s.u16(channel[i].oscReload, 0x7F << 8);
+		s.u32(channel[i].oscCount);
+		s.u32(channel[i].shiftReg);
+		s.u32(channel[i].flipFlop);
+		s.u8(channel[i].controlReg);
+		s.u16(channel[i].channelOutput);
+	}
+	s.u8(masterVol, 15);
+	s.u64(soundClock);
+	if (s.isLoading())
+		sound_set_clock(soundClock, CycleCounter, VIC20_SOUND_CLOCK);
+}
+
+void Vicmem::stateLoaded()
+{
+	VideoBase = changeVideoBase(videoBaseValue);
 }
 
 void Vicmem::readState()

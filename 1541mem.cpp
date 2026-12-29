@@ -17,6 +17,7 @@
 
 #include "1541mem.h"
 #include "FdcGcr.h"
+#include "Clockable.h"
 
 DRIVEMEM::DRIVEMEM(FdcGcr *_fdc, unsigned char *Ramptr, unsigned char *Rom, unsigned int dev_num)
  : CTrueSerial(dev_num), Ram(Ramptr), rom(Rom), fdc(_fdc)
@@ -24,6 +25,7 @@ DRIVEMEM::DRIVEMEM(FdcGcr *_fdc, unsigned char *Ramptr, unsigned char *Rom, unsi
 	char id[8];
 	sprintf(id, "M41%u", dev_num);
 	setId(id);
+	setUnit(dev_num);
 	devnr = (dev_num & 7) << 5;
 	bus_state_change = false;
 	serialPort[DeviceNr] = 0x85;
@@ -36,15 +38,21 @@ DRIVEMEM::DRIVEMEM(FdcGcr *_fdc, unsigned char *Ramptr, unsigned char *Rom, unsi
 	fdc->setByteReadEdgeCallback(byteReadyEdgeCallback, this);
 }
 
-void DRIVEMEM::dumpState()
+void DRIVEMEM::syncState(unsigned int n, StateStream &s)
 {
-	saveVar(Ram, 0x4000);
-	saveVar(&irqFlag, sizeof(irqFlag));
-	saveVar(&oldAtnIn, sizeof(oldAtnIn));
-	saveVar(&bus_state_change, sizeof(bus_state_change));
-	saveVar(&serialPort[DeviceNr], sizeof(serialPort[DeviceNr]));
-	saveVar(&via[0].reg, sizeof(via[0].reg) / sizeof(via[0].reg[0]));
-	saveVar(&via[1].reg, sizeof(via[1].reg) / sizeof(via[1].reg[1]));
+	s.bytes(Ram, 0x0800);
+	s.u8(irqFlag);
+	s.u8(oldAtnIn);
+	s.flag(bus_state_change);
+	s.u8(serialPort[DeviceNr]);
+	s.u8(ppIn);
+	via[0].syncState(s);
+	via[1].syncState(s);
+	// where the drive is between two of its cycles
+	for (unsigned int i = 0; Clockable::itemHeap[i]; i++) {
+		if (Clockable::itemHeap[i]->getDevNr() == DeviceNr)
+			s.u32(Clockable::itemHeap[i]->ClockCount);
+	}
 }
 
 void DRIVEMEM::readState()

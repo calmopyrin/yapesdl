@@ -98,8 +98,12 @@ class CPU : public SaveState , public Debuggable {
 		unsigned int getRemainingCycles();
 		void setST(unsigned int v) { ST = v; };
 
-		virtual void dumpState();
+		virtual const char *getChunkId(unsigned int n);
+		virtual void syncState(unsigned int n, StateStream &s);
+		virtual void prepareState();
 		virtual void readState();
+		// between two instructions, with no interrupt under way
+		bool isInstructionDone() const { return !cycle && !irq_sequence; }
 		// breakpoint variables
 		static bool bp_active;
 		static bool bp_reached;

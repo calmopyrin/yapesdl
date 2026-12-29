@@ -39,6 +39,9 @@ class KEYS {
 			const char *txt[] = { "NUMPAD24680", "ARROWS+LSHIFT", "WASD+RShift" };
 			return txt[joystickScanCodeIndex];
 		}
+		// the latched keys, without the mask of block()
+		unsigned char getLatch() const { return latched; }
+		void setLatch(unsigned char value) { latched = value; }
 		unsigned char readLatch() { return latched | blockMask; };
 		void block(bool isBlocked) { blockMask = isBlocked ? 0xFF : 0x00; };
 		static void setPaddleValue(int value);

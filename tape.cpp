@@ -13,6 +13,7 @@
 #include "tape.h"
 #include "tedmem.h"
 #include "cpu.h"
+#include "SaveState.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,8 +49,12 @@ const char tapeFormatStr[][32] = {
 	"MTAP1", "MTAP2", "PCM WAV 8-bit", "PCM WAV 16-bit", "PCM WAV 1-bit", "Unknown"
 };
 
-TAP::TAP() : tapeFileSize(0), tapeBuffer(NULL), lastCycle(0), edge(0), buttonPressed(0), tapeSoFar(0)
+TAP::TAP() : tapeFileSize(0), tapeBuffer(NULL), lastCycle(0), edge(0), buttonPressed(0), prevSample(0), tapeSoFar(0)
 {
+	tapefilename[0] = 0;
+	tapeDelay = origTapeDelay = bitcount = 0;
+	tapeFormat = TAPE_FORMAT_NONE;
+	fallingEdge = false;
 	buttonPressed = motorOn = false;
 }
 
@@ -200,7 +205,6 @@ inline void TAP::readMtapData(unsigned int elapsed)
 inline void TAP::readWavData(unsigned int elapsed)
 {
 	const unsigned int fastClockFreq = mem->getRealSlowClock() << 1;
-	static int prevSample = 0;
 
 	while (elapsed--) {
 		if (tapeSoFar >= tapeFileSize)
@@ -336,4 +340,52 @@ void TAP::setTapeMotor(ClockCycle cycle, unsigned int on)
 		lastCycle = cycle;
 	motorOn = (on != 0);
 	//fprintf( stderr, "Motor state: %i, in cycle %u\n", motorOn, cycle);
+}
+
+// The tape itself is not in the snapshot, only its name and how far it got.
+void TAP::syncState(StateStream &s, ClockCycle cycle)
+{
+	char name[sizeof(tapefilename)];
+	unsigned int size = tapeFileSize, pos = tapeSoFar;
+	bool inserted = tapeBuffer != NULL;
+
+	s.flag(inserted);
+	s.flag(motorOn);
+	s.u8(buttonPressed);
+	s.u64(lastCycle);
+	s.u8(edge);
+	if (inserted) {
+		strcpy(name, tapefilename);
+		s.text(name, sizeof(name));
+		s.u32(size);
+		if (s.isLoading()) {
+			if (!tapeBuffer || strcmp(name, tapefilename) || size != tapeFileSize) {
+				const unsigned int button = buttonPressed;
+				const bool motor = motorOn;
+				const unsigned char level = edge;
+				detachTape();
+				if (!attachTape(name) || size != tapeFileSize) {
+					SaveState::setMessage("tape image not found");
+					detachTape();
+					buttonPressed = 0;
+					motorOn = false;
+					return;
+				}
+				buttonPressed = button;
+				motorOn = motor;
+				edge = level;
+			}
+		}
+		s.u32(pos, size, size);
+		tapeSoFar = pos;
+		s.u32(tapeDelay);
+		s.u32(origTapeDelay);
+		s.flag(fallingEdge);
+		s.u8(bitcount);
+		s.u32(prevSample);
+	} else if (s.isLoading())
+		detachTape();
+	// the time since the last access is played back pulse by pulse
+	if (s.isLoading() && (lastCycle > cycle || cycle - lastCycle > 0x1000000))
+		lastCycle = cycle;
 }

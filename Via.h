@@ -1,12 +1,14 @@
 #pragma once
 
 #include "types.h"
+#include "SaveState.h"
 #include <cstdio>
 
 class Via
 {
 public:
 	Via() : checkIrqCallback(dummyChkIrqCallback) {
+		t1r = t2r = 0;
 		reset();
 	}
 	enum {
@@ -35,6 +37,7 @@ public:
 	CallBackFunctorInt8 checkIrqCallback;
 	void reset();
 	void countTimers();
+	void syncState(StateStream &s);
 	void setCheckIrqCallback(void* p, CallBackFunctorInt8 irqCallback_) {
 		checkIrqCallback = irqCallback_;
 		callBackParam = p;

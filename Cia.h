@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include "types.h"
+#include "SaveState.h"
 
 #define WL_CIA_CORE
 
@@ -146,6 +147,48 @@ public:
 	void setIrqCallback(void (*cb)(void*), void* param) {
 		irqCallback = cb;
 		callBackParam = param;
+	}
+
+	static void syncTod(StateStream &s, TOD &t) {
+		s.u8(t.hr);
+		s.u8(t.min);
+		s.u8(t.sec);
+		s.u8(t.tenths);
+		s.u8(t.ampm);
+		s.u8(t.latched);
+		s.u8(t.halt);
+	}
+
+	void syncState(StateStream &s) {
+		sync();
+		s.bytes(reg, sizeof(reg));
+		s.u8(pra);
+		s.u8(prb);
+		s.u8(ddra);
+		s.u8(ddrb);
+		s.u8(icr);
+		s.u8(irq_mask);
+		s.u16(ta);
+		s.u16(tb);
+		s.u16(latcha);
+		s.u16(latchb);
+		s.u8(cra);
+		s.u8(crb);
+		s.u8(sdr);
+		s.u8(sdrShiftCnt);
+		s.u32(dwDelay);
+		s.u32(dwFeed);
+		s.u8(prbTimerOut);
+		s.u8(prbTimerMode);
+		s.u8(prbTimerToggle);
+		s.u32(todCount);
+		s.u32(alarmCount);
+		s.u8(todIn);
+		s.u8(todTicks);
+		s.flag(pendingIrq);
+		syncTod(s, tod);
+		syncTod(s, todLatch);
+		syncTod(s, alm);
 	}
 
 	void setIRQflag(unsigned char flag) {

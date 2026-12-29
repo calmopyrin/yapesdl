@@ -1,5 +1,6 @@
 #include "sound.h"
 #include "tedmem.h"
+#include "SaveState.h"
 
 #define PRECISION 4
 #define OSCRELOADVAL (0x400 << PRECISION)
@@ -155,7 +156,11 @@ inline void setFreq(unsigned int channel, int freq)
 void TED::writeSoundReg(ClockCycle cycle, unsigned int reg, unsigned char value)
 {
 	flushBuffer(cycle, TED_SOUND_CLOCK);
+	setSoundReg(reg, value);
+}
 
+void TED::setSoundReg(unsigned int reg, unsigned char value)
+{
 	switch (reg) {
 		case 0:
 			Freq[0] = (Freq[0] & 0x300) | value;
@@ -191,3 +196,15 @@ void TED::writeSoundReg(ClockCycle cycle, unsigned int reg, unsigned char value)
 	}
 }
 
+// only what the registers do not tell
+void TED::syncSound(StateStream &s)
+{
+	unsigned int i;
+
+	s.u8(FlipFlop, 0x30);
+	s.u8(NoiseCounter, 0xFE);
+	for (i = 0; i < 2; i++)
+		s.u16(oscCount[i], OSCRELOADVAL);
+	for (i = 0; i < 2; i++)
+		s.u8(cachedSoundSample[i], 0x3F);
+}

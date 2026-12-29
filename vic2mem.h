@@ -47,7 +47,12 @@ class Vic2mem : public TED
 		virtual unsigned short getEndLoadAddressPtr() { return 0xAE; };
 		virtual unsigned int getHorizontalCount() { return beamx; }
 		// this is for the savestate support
-		virtual void dumpState();
+		virtual unsigned int getMachineId() { return MACHINE_C64; }
+		virtual const char *getChunkId(unsigned int n);
+		virtual bool hasChunk(unsigned int n);
+		virtual void syncState(unsigned int n, StateStream &s);
+		virtual void prepareState();
+		virtual void stateLoaded();
 		virtual void readState();
 		virtual void loadromfromfile(int nr, const char fname[512], unsigned int offset);
 		virtual void enableREU(unsigned int sizekb);
@@ -176,6 +181,12 @@ class Vic2mem : public TED
 		unsigned char *mem_1000_3fff; // for Ultimax mode
 		unsigned int getVicBaseAddress();
 		unsigned int crtType;
+		void syncMachine(StateStream &s);
+		void syncMob(StateStream &s, Mob &m);
+		virtual TED::delayedEventCallback getDelayedAction(unsigned int n);
+		// start of the raster line being drawn, sprites are added at its end
+		unsigned char *spriteLinePtr;
+		unsigned char prevY;
 		// REU
 		class REU : public MemoryHandler, public SaveState {
 			REU(unsigned int sizekb, TED *machine_);
@@ -202,7 +213,8 @@ class Vic2mem : public TED
 			virtual unsigned char Read(unsigned int addr);
 			virtual void Reset();
 			// inherited from SaveState
-			virtual void dumpState();
+			virtual const char *getChunkId(unsigned int n) { return n ? NULL : "REU "; }
+			virtual void syncState(unsigned int n, StateStream &s);
 			virtual void readState();
 			//
 			void startDMA();

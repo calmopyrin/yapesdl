@@ -89,15 +89,19 @@ static unsigned char cycleLookup[][128] = {
 { "r*rcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgcgsisis0sis1sis2sis3sis4sis5sis6sis7sisr r*r*"}
 };
 
-static unsigned char prevY;
-
-Vic2mem::Vic2mem() : gamepin(1), exrom(1), reu(0)
+Vic2mem::Vic2mem() : gamepin(1), exrom(1), crtType(0), spriteLinePtr(0), prevY(0), reu(0)
 {
 	instance_ = this;
 	colFixOld = colFixNew = 0;
 	colFixBorder = false;
 	spriteColourEventCount = 0;
 	setId("VIC2");
+	serialPortLatch = 0x01;
+	portState = 0;
+	dmaCount = 0;
+	lpLatchX = lpLatchY = 0;
+	lpLatched = false;
+	memset(vicReg, 0, sizeof(vicReg));
 	if (!sidCard)
 		enableSidCard(true, 0);
 	sidCard->setFrequency(VIC_SOUND_CLOCK);
@@ -208,32 +212,179 @@ void Vic2mem::Reset(unsigned int resetLevel)
 	prddr = 0;
 }
 
-void Vic2mem::dumpState()
+const char *Vic2mem::getChunkId(unsigned int n)
 {
-	// always called during end of screen (X=100; Y=0)
-	saveVar(Ram, RAMSIZE);
-	saveVar(&prp, sizeof(prp));
-	saveVar(&prddr, sizeof(prddr));
-	saveVar(serialPort, sizeof(serialPort[0]));
-	saveVar(colorRAM, 0x0400);
-	saveVar(&beamx, sizeof(beamx));
-	saveVar(&beamy, sizeof(beamy));
-	saveVar(&irqline, sizeof(irqline));
-	saveVar(&crsrpos, sizeof(crsrpos));
-	saveVar(&scrattr, sizeof(scrattr));
-	saveVar(&nrwscr, sizeof(nrwscr));
-	saveVar(&hshift, sizeof(hshift));
-	saveVar(&vshift, sizeof(vshift));
-	saveVar(&fltscr, sizeof(fltscr));
-	saveVar(&mcol, sizeof(mcol));
-	saveVar(chrbuf, 40);
-	saveVar(&charrom, sizeof(charrom));
-	saveVar(&charbank, sizeof(charbank));
-	saveVar(&framecol, sizeof(framecol));
-	//
-	saveVar(&vicReg, sizeof(vicReg) / sizeof(vicReg[0]));
-	saveVar(&cia[0].reg, sizeof(cia[0].reg) / sizeof(cia[0].reg[0]));
-	saveVar(&cia[1].reg, sizeof(cia[1].reg) / sizeof(cia[1].reg[0]));
+	static const char *id[] = { "VIC2", "CART", "TAPE" };
+	return n < 3 ? id[n] : NULL;
+}
+
+bool Vic2mem::hasChunk(unsigned int n)
+{
+	return n != 1 || !(exrom & gamepin);
+}
+
+void Vic2mem::syncState(unsigned int n, StateStream &s)
+{
+	switch (n) {
+		case 0:
+			syncMachine(s);
+			break;
+		case 1:
+			s.bytes(rom[1], ROMSIZE * 2);
+			break;
+		case 2:
+			tap->syncState(s, CycleCounter);
+			break;
+	}
+}
+
+void Vic2mem::prepareState()
+{
+	TED::prepareState();
+	exrom = gamepin = 1;
+}
+
+TED::delayedEventCallback Vic2mem::getDelayedAction(unsigned int n)
+{
+	switch (n) {
+		case 0:
+			return reinterpret_cast<TED::delayedEventCallback> (&Vic2mem::writeHorizShift);
+		case 1:
+			return reinterpret_cast<TED::delayedEventCallback> (&Vic2mem::colourLatencyFix);
+		default:
+			return NULL;
+	}
+}
+
+void Vic2mem::syncMob(StateStream &s, Mob &m)
+{
+	s.flag(m.enabled);
+	s.flag(m.multicolor);
+	s.flag(m.priority);
+	s.u8(m.expandX, 1, 1);
+	s.u8(m.expandY, 1, 1);
+	s.u8(m.y);
+	s.u16(m.x, 0x1FF);
+	s.u8(m.color);
+	s.u8(m.dataCount, 0x3F);
+	s.u8(m.dataCountReload, 0x3F);
+	s.u16(m.dataAddress, 0x3FC0);
+	s.u8(m.reloadFlipFlop, 1, 1);
+	s.flag(m.dmaState);
+	s.flag(m.rendering);
+	s.flag(m.display);
+	s.bytes(m.sdb[0].shiftRegBuf, 4);
+	s.bytes(m.sdb[1].shiftRegBuf, 4);
+}
+
+void Vic2mem::syncMachine(StateStream &s)
+{
+	ClockCycle soundClock = sound_get_clock();
+	unsigned int reuKb = reu ? reuSizeKb : 0;
+	unsigned int linePos, i;
+
+	s.u16(reuKb);
+	if (s.isLoading() && reuKb != (reu ? reuSizeKb : 0)
+		&& (!reuKb || reuKb == 128 || reuKb == 256 || reuKb == 512))
+		enableREU(reuKb);
+	s.u8(exrom, 1, 1);
+	s.u8(gamepin, 1, 1);
+	s.u16(crtType);
+	s.bytes(Ram, RAMSIZE);
+	s.bytes(colorRAM, 0x0400);
+	s.u8(prddr);
+	s.u8(prp);
+	s.u8(portState);
+	s.u8(serialPort[0]);
+	s.u8(serialPortLatch);
+	s.u8(irqFlag);
+	s.u64(CycleCounter);
+	cia[0].syncState(s);
+	cia[1].syncState(s);
+	// VIC-II registers and what they were set to
+	s.bytes(vicReg, sizeof(vicReg));
+	s.u16(irqline, 0x1FF);
+	s.u32(scrattr);
+	scrattr &= GRAPHMODE | EXTCOLOR | MULTICOLOR;
+	s.u8(nrwscr);
+	s.u8(fltscr);
+	s.u8(hshift, 7);
+	s.u8(vshift, 7);
+	s.u32(framecol);
+	s.bytes(mcol, sizeof(mcol));
+	s.bytes(ecol, sizeof(ecol));
+	s.bytes(bmmcol, sizeof(bmmcol));
+	s.bytes(mobExtCol, sizeof(mobExtCol));
+	for (i = 0; i < 8; i++)
+		syncMob(s, mob[i]);
+	s.u8(spriteCollisionReg);
+	s.u8(spriteBckgCollReg);
+	s.bytes(spriteCollisions, sizeof(spriteCollisions));
+	s.bytes(spriteBckgColl, sizeof(spriteBckgColl));
+	s.u16(lpLatchX);
+	s.u16(lpLatchY);
+	s.flag(lpLatched);
+	// counters and latches
+	s.u8(beamx, 124);
+	beamx &= ~1;
+	s.u16(beamy, 511);
+	s.u8(prevY);
+	s.u8(x, 127, 127);
+	s.u16(CharacterPosition);
+	s.u16(CharacterPositionReload);
+	CharacterPosition &= 0x3FF;
+	CharacterPositionReload &= 0x3FF;
+	s.u8(vertSubCount, 7);
+	s.u8(dmaCount, 40);
+	s.u8(BadLine, 1);
+	s.flag(attribFetch);
+	s.flag(VertSubActive);
+	s.flag(ScreenOn);
+	s.flag(SideBorderFlipFlop);
+	s.flag(CharacterWindow);
+	s.flag(endOfScreen);
+	s.flag(delayedDMA);
+	s.u64(vicBusAccessCycleStart);
+	s.u8(spriteDMAmask);
+	s.bytes(DMAbuf, sizeof(DMAbuf));
+	syncBeam(s);
+	syncDelayedAction(s);
+	s.u8(colFixOld);
+	s.u8(colFixNew);
+	s.flag(colFixBorder);
+	s.u8(spriteColourEventCount, 32);
+	for (i = 0; i < spriteColourEventCount; i++) {
+		s.u32(spriteColourEvents[i].pos);
+		s.u8(spriteColourEvents[i].reg);
+		s.u8(spriteColourEvents[i].oldValue);
+		if (spriteColourEvents[i].reg < 0x25 || spriteColourEvents[i].reg > 0x2E)
+			spriteColourEvents[i].reg = 0x25;
+	}
+	// the sprites of this line are still to be drawn over it
+	if (!spriteLinePtr)
+		spriteLinePtr = scrptr;
+	linePos = (unsigned int) (spriteLinePtr - screen);
+	s.u32(linePos, VIC_PIXELS_PER_ROW * (SCR_VSIZE * 2 - 2));
+	spriteLinePtr = screen + linePos;
+	s.bytes(spriteLinePtr, VIC_PIXELS_PER_ROW);
+	s.u64(soundClock);
+	if (s.isLoading())
+		sound_set_clock(soundClock, CycleCounter, VIC_SOUND_CLOCK);
+}
+
+void Vic2mem::stateLoaded()
+{
+	// a cartridge in Ultimax mode puts its ROM in the RAM below when it is
+	// switched on, what the program has in there since must stay
+	unsigned char *ram = new unsigned char[0x3000];
+
+	if (ram)
+		memcpy(ram, Ram + 0x1000, 0x3000);
+	changeMemoryBank((prp | ~prddr) & 0xFF, exrom, gamepin);
+	if (ram)
+		memcpy(Ram + 0x1000, ram, 0x3000);
+	delete[] ram;
+	changeCharsetBank();
 }
 
 void Vic2mem::readState()
@@ -540,13 +691,12 @@ void Vic2mem::doDelayedDMA()
 
 void Vic2mem::UpdateSerialState(unsigned char newPort)
 {
-	static unsigned char prevPort = 0x01;
-	if (prevPort ^ newPort) {
+	if (serialPortLatch ^ newPort) {
 		serialPort[0] = ((newPort << 2) & 0x80)	// DATA OUT -> DATA IN
 			| ((newPort << 2) & 0x40)				// CLK OUT -> CLK IN
 			| ((newPort << 1) & 0x10);			// ATN OUT -> ATN IN (drive)
 		updateSerialDevices(serialPort[0]);
-		prevPort = newPort;
+		serialPortLatch = newPort;
 #if LOG_SERIAL
 		fprintf(stderr, "$DD00 write : %02X @ PC=%04X in cycle:%llu\n", newPort, cpuptr->getPC(), CycleCounter);
 		fprintf(stderr, "  serial port written: %02X.\n", serialPort[0]);
@@ -1062,13 +1212,14 @@ void Vic2mem::latchCounters()
 
 void Vic2mem::doHRetrace()
 {
-	static unsigned char *sPtr = scrptr;
+	if (!spriteLinePtr)
+		spriteLinePtr = scrptr;
 	if (spriteColourEventCount)
-		drawSpriteColourSegments(sPtr);
+		drawSpriteColourSegments(spriteLinePtr);
 	else
-		drawSpritesPerLine(sPtr);
+		drawSpritesPerLine(spriteLinePtr);
 	// the beam reached a new line
-	sPtr = scrptr;
+	spriteLinePtr = scrptr;
 }
 
 inline void Vic2mem::newLine()
@@ -2291,20 +2442,33 @@ void Vic2mem::REU::initRam(unsigned int sizekb)
 
 Vic2mem::REU::REU(unsigned int sizekb, TED *machine_) : ram(0)
 {
+	status = imr = acr = irqFlag = 0;
+	bank = 0;
+	memset(regs, 0, sizeof(regs));
 	setId("REU0");
 	initRam(sizekb);
 	machine = machine_;
 	Reset();
 }
 
-void Vic2mem::REU::dumpState()
+void Vic2mem::REU::syncState(unsigned int n, StateStream &s)
 {
-	unsigned int i;
-
-	saveVar(&sizeInBytes, sizeof(sizeInBytes));
-	saveVar(ram, sizeInBytes);
-	for (i = 0; i < 16; i++)
-		saveVar(regs + i, sizeof(regs[i]));
+	s.u8(status);
+	s.u8(command);
+	s.u8(irqFlag);
+	s.u8(xferReady);
+	s.u16(bank);
+	bank &= bankMask;
+	s.u16(baseAddress);
+	s.u16(machineBaseAddress);
+	s.u32(transferLen, 0x10000, 1);
+	if (!transferLen)
+		transferLen = 1;
+	s.u8(imr);
+	s.u8(acr);
+	s.bytes(regs, sizeof(regs));
+	// the size is known from the machine by now
+	s.bytes(ram, sizeInBytes);
 }
 
 void Vic2mem::REU::readState()

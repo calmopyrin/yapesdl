@@ -63,7 +63,11 @@ class Vicmem : public TED
 		virtual unsigned short getEndLoadAddressPtr() { return 0xAE; };
 		virtual unsigned int getHorizontalCount() { return beamx; }
 		// this is for the savestate support
-		virtual void dumpState();
+		virtual unsigned int getMachineId() { return MACHINE_VIC20; }
+		virtual const char *getChunkId(unsigned int n);
+		virtual bool hasChunk(unsigned int n);
+		virtual void syncState(unsigned int n, StateStream &s);
+		virtual void stateLoaded();
 		virtual void readState();
 		void cartRemove();
 		void cartDetach(bool emptyUpper);
@@ -168,4 +172,6 @@ class Vicmem : public TED
 		//
 		static void flipVicramExpansion(void* none);
 		static bool applyVicramExpansion();
+		void syncMachine(StateStream &s);
+		virtual delayedEventCallback getDelayedAction(unsigned int n);
 };

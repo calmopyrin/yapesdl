@@ -36,6 +36,8 @@
 
 #define RETRACESCANLINEMAX 360
 #define RETRACESCANLINEMIN (SCR_VSIZE - (RETRACESCANLINEMAX - SCR_VSIZE))
+// longest row any of the machines draws
+#define VIC20_ROW_MAX 568
 #define REU_BANK_MASK ((reuBankCount << 1) - 1)
 
 #define RENDER_HIRES(BUF, COLV, MSK) \
@@ -152,6 +154,7 @@ TED::TED() : SaveState(), sidCard(0), crsrphase(0), ramExt(0), reuBank(3), align
 	clockDivisor = 10;
 	ntscMode = false;
 	setId("TED0");
+	serialPortLatch = 0;
 
 	screen = new unsigned char[512 * (SCR_VSIZE*2)];
 	// clearing cartdridge ROMs
@@ -723,12 +726,10 @@ void TED::updateSerialDevices(unsigned char newAtn)
 
 void TED::UpdateSerialState(unsigned char portVal)
 {
-	static unsigned char prevVal = 0x00;
-
-	if ((prevVal ^ portVal) & 8)
+	if ((serialPortLatch ^ portVal) & 8)
 		tap->setTapeMotor(CycleCounter, portVal&8);
 
-	if ((prevVal ^ portVal) & 7 ) {		// serial lines changed
+	if ((serialPortLatch ^ portVal) & 7 ) {		// serial lines changed
 		unsigned char newVal = ((portVal << 7) & 0x80)	// DATA OUT -> DATA IN
 			| ((portVal << 5) & 0x40)			// CLK OUT -> CLK IN
 			| ((portVal << 2) & 0x10);			// ATN OUT -> ATN IN (drive)
@@ -739,7 +740,7 @@ void TED::UpdateSerialState(unsigned char portVal)
 		setAlignedWrite(&TED::writeSerialPort, newVal);
 #endif
 	}
-	prevVal = portVal;
+	serialPortLatch = portVal;
 }
 
 void TED::changeCharsetBank()
@@ -1216,37 +1217,321 @@ void TED::Write(unsigned int addr, unsigned char value)
 	return;
 }
 
-void TED::dumpState()
+//--------------------------------------------------------------
+// snapshots
+//--------------------------------------------------------------
+
+const char *TED::getChunkId(unsigned int n)
 {
-	// this is ugly :-P
-	saveVar(Ram,RAMSIZE);
-	saveVar(&prp, sizeof(prp));
-	saveVar(&prddr, sizeof(prddr));
-	saveVar(serialPort, sizeof(serialPort[0]));
-	saveVar(&RAMenable,sizeof(RAMenable));
-	saveVar(&t1start,sizeof(t1start));
-	saveVar(&t1on,sizeof(t1on));
-	saveVar(&t2on,sizeof(t2on));
-	saveVar(&t3on,sizeof(t3on));
-	saveVar(&timer1,sizeof(timer1));
-	saveVar(&timer2,sizeof(timer2));
-	saveVar(&timer3,sizeof(timer3));
-	saveVar(&beamx,sizeof(beamx));
-	saveVar(&beamy,sizeof(beamy));
-	//fwrite(&x,sizeof(x));
-	saveVar(&irqline,sizeof(irqline));
-	saveVar(&crsrpos,sizeof(crsrpos));
-	saveVar(&scrattr,sizeof(scrattr));
-	saveVar(&nrwscr,sizeof(nrwscr));
-	saveVar(&hshift,sizeof(hshift));
-	saveVar(&vshift,sizeof(vshift));
-	saveVar(&fltscr,sizeof(fltscr));
-	saveVar(&mcol,sizeof(mcol));
-	saveVar(chrbuf,40);
-	saveVar(clrbuf,40);
-	saveVar(&charrom,sizeof(charrom));
-	saveVar(&charbank,sizeof(charbank));
-	saveVar(&framecol,sizeof(framecol));
+	static const char *id[] = { "TED1", "XRAM", "TAPE", "YTED" };
+	return n < 4 ? id[n] : NULL;
+}
+
+bool TED::hasChunk(unsigned int n)
+{
+	return n != 1 || ramExt;
+}
+
+void TED::syncState(unsigned int n, StateStream &s)
+{
+	switch (n) {
+		case 0:
+			syncHardware(s);
+			break;
+		case 1:
+			syncExpansion(s);
+			break;
+		case 2:
+			tap->syncState(s, CycleCounter);
+			break;
+		case 3:
+			syncInternals(s);
+			break;
+	}
+}
+
+void TED::prepareSave()
+{
+	// a jammed CPU never gets there, and a stopped debugger must not be run on
+#if CPU_BREAKPOINTS
+	if (cpuptr.bpHit)
+		return;
+#endif
+	for (unsigned int i = 0; i < 1000 && !cpuptr.isInstructionDone(); i++)
+		ted_process(0);
+}
+
+void TED::prepareState()
+{
+	Reset(1);
+	CSerial *device = CSerial::getRoot();
+	while (device) {
+		device->resetBus();
+		device = device->getNext();
+	}
+	if (tcbmbus)
+		tcbmbus->Reset();
+	alignedWriteFunctor = NULL;
+	delayedDMA = false;
+}
+
+// The state of the machine as its programmer knows it: no field depends on how
+// the emulation works inside.
+void TED::syncHardware(StateStream &s)
+{
+	static const unsigned char regs[] = {
+		0x06, 0x07, 0x09, 0x0A, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14
+	};
+	unsigned int i, value;
+	unsigned int ramKb = (RAMMask + 1) / 1024;
+	unsigned int expansionKb = ramExt ? reuSizeKb : 0;
+	bool ntsc = ntscMode, wrongRom = false;
+
+	// the model
+	s.u16(ramKb);
+	s.flag(ntsc);
+	s.u16(expansionKb);
+	if (s.isLoading()) {
+		if (ramKb == 16 || ramKb == 32 || ramKb == 64)
+			RAMMask = ramKb * 1024 - 1;
+		if (ntsc != ntscMode) {
+			setNtscMode(ntsc);
+			// the frame gets shorter or longer
+			memset(screen, 0, SCR_HSIZE * SCR_VSIZE);
+		}
+		if (expansionKb != (ramExt ? reuSizeKb : 0)
+			&& (!expansionKb || expansionKb == 128 || expansionKb == 256 || expansionKb == 512))
+			enableREU(expansionKb);
+	}
+	// the ROMs are not saved, but a program may depend on them
+	for (i = 0; i < 8; i++) {
+		const unsigned int crc = SaveState::crc32(rom[i >> 1] + (i & 1) * ROMSIZE, ROMSIZE);
+		value = crc;
+		s.u32(value);
+		wrongRom |= value != crc;
+	}
+	if (wrongRom)
+		setMessage("made with other ROMs");
+	// memory and I/O
+	s.bytes(Ram, RAMSIZE);
+	s.u8(prddr);
+	s.u8(prp);
+	s.u8(serialPort[0]);
+	s.flag(RAMenable);
+	value = (unsigned int) ((actromlo - rom[0]) / (ROMSIZE * 2) | (((actromhi - rom[0]) / (ROMSIZE * 2)) << 2));
+	s.u8(value, 15);
+	actromlo = rom[value & 3];
+	actromhi = rom[value >> 2] + ROMSIZE;
+	s.u8(Ram[0xFD10]);
+	s.u8(Ram[0xFD16]);
+	s.u8(Ram[0xFD30]);
+	s.u8(Ram[0xFF08]);
+	value = keys->getLatch();
+	s.u8(value);
+	keys->setLatch(value);
+	// registers as they were written, $FF09 as it is
+	for (i = 0; i < sizeof(regs); i++)
+		s.u8(Ram[0xFF00 + regs[i]]);
+	s.u16(irqline, 0x1FF);
+	s.u16(crsrpos);
+	crsrpos &= 0x3FF;
+	for (i = 0; i < 4; i++)
+		s.u8(ecol[i]);
+	value = framecol & 0x7F;
+	s.u8(value);
+	framecol = (value & 0x7F) * 0x01010101;
+	value = crsrphase & 0x0F;
+	s.u8(value, 15);
+	crsrphase = value;
+	value = crsrblinkon ? 1 : 0;
+	s.u8(value);
+	crsrblinkon = value ? 0xFF : 0;
+	// timers
+	s.u16(timer1);
+	s.u16(t1start);
+	s.u16(timer2);
+	s.u16(timer3);
+	s.flag(t1on);
+	s.flag(t2on);
+	s.flag(t3on);
+	// counters
+	s.u8(beamx, 127);
+	s.u16(beamy, 511);
+	s.u16(ff1d_latch, 512);
+	s.u16(CharacterPosition);
+	s.u16(CharacterPositionReload);
+	s.u16(CharacterCount);
+	s.u16(CharacterCountReload);
+	CharacterPosition &= 0x3FF;
+	CharacterPositionReload &= 0x3FF;
+	CharacterCount &= 0x3FF;
+	CharacterCountReload &= 0x3FF;
+	s.u8(vertSubCount, 7);
+	// latches of the video logic
+	s.flag(attribFetch);
+	s.flag(dmaAllowed);
+	s.flag(externalFetchWindow);
+	s.flag(VertSubActive);
+	s.flag(ScreenOn);
+	s.flag(vertSubIncrAllowed);
+	s.flag(endOfScreen);
+	s.flag(charPosLatchFlag);
+	s.u8(dmaFetchCountStart, 1);
+	s.u8(BadLine, 3);
+	// character and attribute data of the row on display, attributes for the next one
+	s.bytes(chrbuf, 40);
+	s.bytes(clrbuf, 40);
+	s.bytes(tmpClrbuf, 40);
+	// the time in single clock cycles * 2
+	s.u64(CycleCounter);
+
+	if (!s.isLoading())
+		return;
+	// whatever the registers tell
+	const unsigned int ff06 = Ram[0xFF06], ff07 = Ram[0xFF07];
+	vshift = ff06 & 7;
+	fltscr = !(ff06 & 0x08);
+	displayEnable = !!(ff06 & 0x10);
+	ecmode = ff06 & EXTCOLOR;
+	hshift = ff07 & 7;
+	nrwscr = ff07 & 0x08;
+	rvsmode = ff07 & 0x80;
+	clockDivisor = (ff07 & 0x40) ? 8 : 10;
+	scrattr = (ff06 & (GRAPHMODE | EXTCOLOR)) | (ff07 & (MULTICOLOR | REVERSE)) | ((ff06 & 0x80) << 1);
+	fastmode = (Ram[0xFF13] & 2) ^ 2;
+	charbank = Ram[0xFF13] << 8;
+	charrom = (Ram[0xFF12] & 4) != 0;
+	mcol[0] = bmmcol[0] = ecol[0];
+	mcol[1] = bmmcol[3] = ecol[1];
+	mcol[2] = ecol[2];
+	irqFlag = Ram[0xFF09] & 0x80;
+	for (i = 0; i < 4; i++)
+		setSoundReg(i, Ram[0xFF0E + i]);
+	setSoundReg(4, Ram[0xFF12] & 3);
+	// and a reasonable start for what syncInternals() covers
+	serialPortLatch = prddr & ~prp;
+	clockingState = getEmulationLevel() ? 0 : (VertSubActive || !fastmode ? TSS : TDS);
+	x = 0;
+	SideBorderFlipFlop = CharacterWindow = false;
+	hsyncStarted = false;
+	blankingState = beamy >= 251 && beamy < 274 ? BLANKING_VERTICAL : 0;
+	retraceScanLine = scanLineOffset = 0;
+	TVScanLineCounter = (beamy + 38) % 312;
+	characterPositionReloadCycle = CycleCounter;
+	scrptr = screen + TVScanLineCounter * SCR_HSIZE;
+	endptr = scrptr + SCR_HSIZE;
+	sound_set_clock(CycleCounter, CycleCounter, TED_SOUND_CLOCK);
+}
+
+void TED::syncExpansion(StateStream &s)
+{
+	bool lowRamIsBase = actramBelow4000 == Ram;
+
+	// enableREU() has been called already when loading
+	if (!ramExt)
+		return;
+	s.u8(reuBank, REU_BANK_MASK);
+	s.flag(lowRamIsBase);
+	s.bytes(ramExt, reuSizeKb * 1024);
+	if (s.isLoading()) {
+		actram = reuBank ? ramExt + (reuBank << 16) : Ram;
+		actramBelow4000 = lowRamIsBase ? Ram : actram;
+	}
+}
+
+TED::delayedEventCallback TED::getDelayedAction(unsigned int n)
+{
+	static const delayedEventCallback actions[] = {
+		&TED::writeHorizShift, &TED::writeHorizontalCount, &TED::writeVerticalSubCount, &TED::writeSerialPort
+	};
+	return n < 4 ? actions[n] : NULL;
+}
+
+// the write that takes effect in the next cycle
+void TED::syncDelayedAction(StateStream &s)
+{
+	unsigned int n = 0;
+
+	if (alignedWriteFunctor) {
+		while (getDelayedAction(n) && getDelayedAction(n) != alignedWriteFunctor)
+			n++;
+		n = getDelayedAction(n) ? n + 1 : 0;
+	}
+	s.u8(n);
+	s.u32(aw_value);
+	if (s.isLoading()) {
+		// the list ends with NULL, so a number too high cannot get past it
+		alignedWriteFunctor = NULL;
+		for (unsigned int i = 0; n && getDelayedAction(i); i++) {
+			if (i + 1 == n)
+				alignedWriteFunctor = getDelayedAction(i);
+		}
+	}
+}
+
+// where the beam of the TV is
+void TED::syncBeam(StateStream &s)
+{
+	unsigned int pos = (unsigned int) (scrptr - screen);
+	unsigned int end = (unsigned int) (endptr - screen);
+	const unsigned int limit = 512 * (SCR_VSIZE * 2) - 2 * VIC20_ROW_MAX;
+
+	s.u32(pos, limit);
+	s.u32(end, limit);
+	scrptr = screen + pos;
+	endptr = screen + end;
+	s.u16(TVScanLineCounter, SCR_VSIZE * 2 - 1);
+	s.u16(retraceScanLine);
+	s.u16(scanLineOffset, SCR_VSIZE);
+	s.u16(scanlinesDone);
+	s.u8(blankingState);
+	s.flag(hsyncStarted);
+}
+
+// The inner workings of this emulator. Only the core that wrote it can use it.
+void TED::syncInternals(StateStream &s)
+{
+	unsigned int core = getEmulationLevel();
+	ClockCycle soundClock = sound_get_clock();
+	bool ymPresent = ym2149 != NULL;
+
+	s.u8(core);
+	if (core != getEmulationLevel())
+		return;
+	s.u8(hshift, 7);
+	s.u8(x, 63);
+	s.u16(clockingState);
+	s.flag(SideBorderFlipFlop);
+	s.flag(CharacterWindow);
+	s.flag(delayedDMA);
+	s.u64(characterPositionReloadCycle);
+	s.u8(irqFlag);
+	s.u8(dataBus);
+	s.u32(busHist);
+	s.u8(serialPortLatch);
+	syncBeam(s);
+	syncDelayedAction(s);
+	// the buffers can be read beyond the 40 characters
+	s.bytes(chrbuf + 40, 24);
+	s.bytes(clrbuf + 40, 24);
+	s.bytes(tmpClrbuf + 40, 24);
+	s.u8(mcol[3]);
+	syncSound(s);
+	s.u64(soundClock);
+	if (s.isLoading())
+		sound_set_clock(soundClock, CycleCounter, TED_SOUND_CLOCK);
+	s.flag(ymPresent);
+	if (ymPresent && ym2149)
+		ym2149->syncState(s);
+}
+
+void TED::stateLoaded()
+{
+	ChangeMemBankSetup();
+	changeVideoBase();
+	changeCharsetBank();
+	changeBitmapBank();
+	checkIllegalScreenMode();
 }
 
 void TED::readState()
@@ -2238,8 +2523,6 @@ enum {
 	CLK_SCREEN
 };
 
-static bool externalFetchWindow;
-
 TEDFAST::TEDFAST() : TED()
 {
 	unsigned int i = 0;
@@ -2251,10 +2534,21 @@ TEDFAST::TEDFAST() : TED()
 		device = Clockable::itemHeap[++i];
 	}
 }
+
+void TEDFAST::syncState(unsigned int n, StateStream &s)
+{
+	if (n == 0 && s.isLoading())
+		endOfDMA = false;
+	TED::syncState(n, s);
+	if (n == 3) {
+		s.flag(endOfDMA);
+		if (clockingState > CLK_SCREEN)
+			clockingState = CLK_BORDER;
+	}
+}
+
 inline void TEDFAST::dmaLineBased()
 {
-	static bool endOfDMA;
-
 	if (attribFetch) {
 
 		bool bad_line = (vshift == (beamy & 7));

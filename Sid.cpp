@@ -248,19 +248,56 @@ void SIDsound::reset(void)
 	cyclesAhead = 0;
 }
 
-void SIDsound::dumpState()
+void SIDsound::syncState(unsigned int n, StateStream &s)
 {
-	saveVar(&reg, sizeof(reg) / sizeof(reg[0]));
-	for (unsigned int i = 0; i < 3; i++) {
-		SIDVoice &v = voice[i];
-		saveVar(&v.accu, sizeof(v.accu));
-		saveVar(&v.accPrev, sizeof(v.accPrev));
-		saveVar(&v.egState, sizeof(v.egState));
-		saveVar(&v.envCounter, sizeof(v.envCounter));
-		saveVar(&v.envExpCounter, sizeof(v.envExpCounter));
-		saveVar(&v.shiftReg, sizeof(v.shiftReg));
+	unsigned char lastByte = lastByteWritten;
+	unsigned int i;
+
+	s.bytes(reg, sizeof(reg));
+	if (s.isLoading()) {
+		// everything that follows from the registers
+		for (i = 0; i < 32; i++)
+			write(i, reg[i]);
 	}
-	//saveVar(&clockDeltaRemainder, sizeof(clockDeltaRemainder));
+	s.u8(lastByte);
+	lastByteWritten = lastByte;
+	for (i = 0; i < 3; i++) {
+		SIDVoice &v = voice[i];
+		s.u32(v.accu);
+		s.u32(v.accPrev);
+		s.u32(v.shiftReg);
+		s.u32(v.waveNoiseOut);
+		s.flag(v.msbAccuRisingEdge);
+		s.u32(v.lastWaveFormOutput);
+		s.u8(v.egState, EG_RELEASE, EG_RELEASE);
+		s.u8(v.envNextState, EG_RELEASE, EG_RELEASE);
+		s.u8(v.envRate, 15);
+		s.u8(v.envCurrLevel);
+		s.u8(v.envRead);
+		s.u16(v.envCounter, 0x7FFF, 0x7FFF);
+		s.u32(v.envResetLfsr);
+		s.u32(v.envExpCounter);
+		s.u8(v.envExpPeriod);
+		if (!v.envExpPeriod)
+			v.envExpPeriod = 1;
+		s.u8(v.envCounterEnabled);
+		s.u32(v.envStatePipeline);
+		s.u32(v.envEnvelopePipeline);
+		s.u32(v.envExponentialPipeline);
+	}
+	s.u32(Vhp);
+	s.u32(Vbp);
+	s.u32(Vlp);
+	// how far the chip is, on the clock of the machine
+	s.u32(clockDeltaRemainder);
+	s.u64(stateTime);
+	s.flag(stateTimeValid);
+	s.u64(renderLimit);
+	s.u32(cyclesAhead);
+	if (s.isLoading()) {
+		setFilterCutoff();
+		setResonance();
+	}
 }
 
 void SIDsound::readState()

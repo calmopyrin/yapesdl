@@ -57,8 +57,9 @@ public:
 		return false;
 	}
 	unsigned char getMotorState();
-	// this is for the FRE support
-	virtual void dumpState();
+	virtual const char *getChunkId(unsigned int n) { return n ? NULL : "FDC "; }
+	virtual void syncState(unsigned int n, StateStream &s);
+	virtual void prepareState() { reset(); }
 	virtual void readState();
 	void setByteReadEdgeCallback(CallBackFunctor cbptr, void* param) {
 		byteReadEdgeCallback = cbptr;
@@ -88,6 +89,7 @@ private:
 	void updateTrackPointers(unsigned int newHalfTrack);
 	void feedOneBit();
 	void dumpGcr(unsigned char *p);
+	static unsigned int getFileCrc(const char *fname);
 	FILE *diskImageHandle;
 	char imageName[266];
 	int imageType;

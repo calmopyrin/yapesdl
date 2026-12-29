@@ -25,6 +25,8 @@ public:
 	//
 	virtual void update() {};
 	virtual void UpdateSerialState(unsigned char ) { };
+	// lets go of the bus and forgets about the transfer under way
+	virtual void resetBus() {};
 	virtual unsigned char readBusWithUpdate() {
 		return readBus();
 	}
@@ -106,6 +108,7 @@ public:
 		serialPort[dev_nr] = dataLine | clkLine;
 	}
 	virtual void update();
+	virtual void resetBus();
 private:
 	IecFakeSerial();
 protected:

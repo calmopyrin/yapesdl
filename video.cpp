@@ -135,6 +135,18 @@ static bool applyVideoStandard()
 	return true;
 }
 
+// the machine has been switched between PAL and NTSC by something else
+void videoStandardChanged()
+{
+	const unsigned int isNtsc = theTed->isNtscMode();
+
+	if (videoNtscMode != isNtsc && theTed->getEmulationLevel() < 2) {
+		videoNtscMode = isNtsc;
+		ad_vsync_init(theTed->getFrameRate());
+		init_palette(theTed);
+	}
+}
+
 static void flipInterlacedShade(void *none)
 {
 	interlacedShade = interlacedShade + 15;

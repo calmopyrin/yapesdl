@@ -122,9 +122,16 @@ class TED : public CSerial , public MemoryHandler, public SoundSource, public Sa
 	virtual void loadromfromfile(int nr, const char fname[512], unsigned int offset);
 	static char romlopath[4][260];
 	static char romhighpath[4][260];
-	// this is for the FRE support
-	virtual void dumpState();
+	// snapshots
+	virtual unsigned int getMachineId() { return MACHINE_264; }
+	virtual const char *getChunkId(unsigned int n);
+	virtual bool hasChunk(unsigned int n);
+	virtual void syncState(unsigned int n, StateStream &s);
+	virtual void prepareState();
+	virtual void stateLoaded();
 	virtual void readState();
+	// runs on until the CPU is between two instructions
+	virtual void prepareSave();
 	// screen rendering
 	// raster co-ordinates and boundaries
 	unsigned int beamx, beamy;
@@ -164,6 +171,8 @@ class TED : public CSerial , public MemoryHandler, public SoundSource, public Sa
 	SIDsound *getSidCard();
 	static void writeSoundReg(ClockCycle cycle, unsigned int reg, unsigned char value);
 	void tedSoundInit(unsigned int mixingFreq);
+	static void setSoundReg(unsigned int reg, unsigned char value);
+	static void syncSound(StateStream &s);
 	static size_t usec2cycles(unsigned long usecs) {
 		return (unsigned long) (((double) masterClock) / 10000000.0f * (double) usecs);
 	}
@@ -229,6 +238,9 @@ protected:
 	unsigned int reuBankCount;
 	unsigned int reuMemMask;
 	void reuWrite(unsigned char value);
+	void syncHardware(StateStream &s);
+	void syncInternals(StateStream &s);
+	void syncExpansion(StateStream &s);
 	// I/O ports
 	unsigned char prp, prddr;
 	unsigned char pio1;
@@ -293,6 +305,12 @@ protected:
 	static bool aligned_write;
 	unsigned int aw_value;
 	delayedEventCallback alignedWriteFunctor;
+	// the n-th action a write can be delayed to, NULL after the last one
+	virtual delayedEventCallback getDelayedAction(unsigned int n);
+	void syncDelayedAction(StateStream &s);
+	void syncBeam(StateStream &s);
+	// serial port and tape motor bits written last
+	unsigned char serialPortLatch;
 	static unsigned int ff1d_latch;
 	static bool charPosLatchFlag;
 	static bool endOfScreen;
@@ -409,6 +427,7 @@ public:
 	virtual void ted_process(const unsigned int continuous);
 	virtual void process_debug(unsigned int continuous);
 	virtual unsigned int getEmulationLevel() { return 1; }
+	virtual void syncState(unsigned int n, StateStream &s);
 protected:
 	virtual unsigned int getHorizontalCount();
 private:

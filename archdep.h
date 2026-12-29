@@ -51,6 +51,10 @@ void	ad_exit_drive_selector();
 
 extern void				ad_vsync_init(unsigned int targetfps);
 extern bool				ad_vsync(bool sync);
+#ifdef __EMSCRIPTEN__
+extern bool				ad_frame_due();
+extern void				ad_frame_done(double lengthScale);
+#endif
 extern unsigned int		ad_get_fps(unsigned int& framesDrawn);
 int						ad_change_target_speed(int change);
 
