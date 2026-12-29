@@ -43,6 +43,8 @@ static const int LIST_TOP = 64;       // pixel row of the first list line
 static const int MAX_NAME_CHARS = 40; // longer names are shortened in the middle
 static const int VALUE_COLUMN = 43;   // right edge of setting values, in characters
 static const int SUBTITLE_WIDTH = 46; // characters per subtitle line
+static const int PROMPT_ROW = 8;      // list line of the text being typed
+static const int PROMPT_WIDTH = 43;   // visible characters of it
 
 //-----------------------------------------------------------------------------
 // Menu model
@@ -253,13 +255,63 @@ static std::string currentDirectory()
 	return path;
 }
 
+static bool fileExists(const std::string &name)
+{
+	FILE *fp = fopen(name.c_str(), "rb");
+	if (fp)
+		fclose(fp);
+	return fp != NULL;
+}
+
+// The name as it was typed, without spaces around it (and dots at the end, which
+// Windows would drop) and with the extension. Empty if there is nothing left.
+static std::string completeFileName(const std::string &typed, const char *extension)
+{
+	const size_t first = typed.find_first_not_of(' ');
+	const size_t last = typed.find_last_not_of(" .");
+
+	if (first == std::string::npos || last == std::string::npos || last < first)
+		return std::string();
+	const std::string name = typed.substr(first, last - first + 1);
+	return extensionOf(name) == extension ? name : name + "." + extension;
+}
+
+static void askSnapshotName(UI &ui)
+{
+	UiPrompt prompt;
+
+	prompt.title = "Save emulator snapshot as";
+	prompt.subtitle = currentDirectory();
+	prompt.text = snapshotNextName();
+	prompt.maxLength = 100;
+	prompt.chars = UiPrompt::FILENAME;
+	prompt.check = [](const std::string &text, std::string &message) {
+		const std::string name = completeFileName(text, "yss");
+		if (name.empty()) {
+			message = "Please type a name";
+			return UiPrompt::REFUSE;
+		}
+		if (fileExists(name)) {
+			message = "File exists, ENTER again to overwrite";
+			return UiPrompt::CONFIRM;
+		}
+		return UiPrompt::ACCEPT;
+	};
+	prompt.done = [](const std::string &text) {
+		snapshotSave(completeFileName(text, "yss").c_str());
+		return true;
+	};
+	ui.ask(prompt);
+}
+
 //-----------------------------------------------------------------------------
 // Construction
 //-----------------------------------------------------------------------------
 
 UI::UI(class TED *ted) :
 	display(ted->screen), pixels(568 * 312 * 2), bgcol(0), fgcol(0),
-	ted8360(ted), bankMenu(0), axisState(0)
+	ted8360(ted), bankMenu(0), axisState(0), promptOpen(false), promptSelected(false),
+	promptConfirm(false), textInputWasActive(false), promptCursor(0)
 {
 	buildMenus();
 }
@@ -309,6 +361,10 @@ void UI::buildMenus()
 	addAction(*mainMenu, "Save emulator snapshot", [](bool) {
 		snapshotSave();
 		return true;
+	});
+	addAction(*mainMenu, "Save emulator snapshot as...", [this](bool) {
+		askSnapshotName(*this);
+		return false;
 	});
 	addSeparator(*mainMenu);
 	addSubmenu(*mainMenu, "Attach rom...", romBrowser);
@@ -452,16 +508,16 @@ std::string UI::shortName(const std::string &name)
 	return name;
 }
 
-void UI::renderTitle(const UiMenu &menu)
+void UI::renderTitle(const std::string &title, const std::string &path, const std::string &help)
 {
 	const int canvas = (int) ted8360->getCanvasX();
 
 	set_color(COLOR(8,7), COLOR(7,0));
-	texttoscreen((canvas - (int) menu.title.size() * 8) / 2, 24, menu.title);
+	texttoscreen((canvas - (int) title.size() * 8) / 2, 24, title);
 
 	// the subtitle (current directory) gets at most three lines, keeping its tail
 	set_color(COLOR(8,0), COLOR(1,5));
-	std::string subtitle = menu.subtitle;
+	std::string subtitle = path;
 	const size_t maxChars = SUBTITLE_WIDTH * 3;
 	if (subtitle.size() > maxChars)
 		subtitle = "..." + subtitle.substr(subtitle.size() - (maxChars - 3));
@@ -471,7 +527,6 @@ void UI::renderTitle(const UiMenu &menu)
 		texttoscreen(canvas / 2 - (int) line.size() * 4, y, line);
 	}
 
-	const std::string help = "Arrows: navigate, ENTER: select, ESC: resume";
 	texttoscreen((canvas - (int) help.size() * 8) / 2 - 8, SCR_VSIZE - 32, help);
 }
 
@@ -504,6 +559,26 @@ void UI::renderRows(const UiMenu &menu)
 	}
 }
 
+void UI::renderPrompt()
+{
+	const int listOffset = ted8360->getCyclesPerRow() != 456 ? 114 : 52;
+	const int y = LIST_TOP + (PROMPT_ROW << 3);
+	// the end of a long text is what is being typed
+	const size_t first = promptCursor < (size_t) PROMPT_WIDTH ? 0 : promptCursor - PROMPT_WIDTH + 1;
+
+	for (int i = 0; i < PROMPT_WIDTH; i++) {
+		const size_t ix = first + i;
+		const bool isText = ix < prompt.text.size();
+		if (ix == promptCursor || (promptSelected && isText))
+			set_color(COLOR(15,7), COLOR(0,0));
+		else
+			set_color(COLOR(0,0), COLOR(15,7));
+		texttoscreen(listOffset + (i << 3), y, std::string(1, isText ? prompt.text[ix] : ' '));
+	}
+	set_color(COLOR(2,1), COLOR(1,5));
+	texttoscreen(listOffset, y + 24, promptMessage.substr(0, PROMPT_WIDTH));
+}
+
 void UI::render()
 {
 	static const unsigned char blank[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -511,7 +586,10 @@ void UI::render()
 	const int listOffset = ted8360->getCyclesPerRow() != 456 ? 114 : 52;
 
 	clear(1, 5);
-	renderTitle(menu);
+	if (promptOpen)
+		renderTitle(prompt.title, prompt.subtitle, "ENTER: accept, ESC: cancel");
+	else
+		renderTitle(menu.title, menu.subtitle, "Arrows: navigate, ENTER: select, ESC: resume");
 
 	// color palette strip
 	for (int i = 2; i < 16; i++) {
@@ -521,7 +599,10 @@ void UI::render()
 		glyphtoscreen(x + 8, SCR_VSIZE - 24, blank);
 	}
 
-	renderRows(menu);
+	if (promptOpen)
+		renderPrompt();
+	else
+		renderRows(menu);
 	screen_update();
 }
 
@@ -670,7 +751,7 @@ bool UI::openFile(BrowserKind kind, const std::string &name, bool autorun)
 
 		case BK_SNAPSHOT:
 			fprintf(stderr, "Loading emulator state from %s.\n", file);
-			SaveState::openSnapshot(file, false);
+			snapshotLoad(file);
 			return true;
 
 		case BK_ROM:
@@ -809,6 +890,158 @@ UI::Command UI::translate(const SDL_Event &event)
 	return CMD_NONE;
 }
 
+//-----------------------------------------------------------------------------
+// Text prompt
+//-----------------------------------------------------------------------------
+
+static bool acceptsChar(UiPrompt::Chars chars, char c)
+{
+	// the character ROM has nothing else
+	if (c < 0x20 || c > 0x7E)
+		return false;
+	switch (chars) {
+		case UiPrompt::FILENAME:
+			return !strchr("/\\:*?\"<>|", c);
+		case UiPrompt::DECIMAL:
+			return c >= '0' && c <= '9';
+		case UiPrompt::HEX:
+			return isxdigit((unsigned char) c) != 0;
+		default:
+			return true;
+	}
+}
+
+void UI::ask(const UiPrompt &question)
+{
+	if (!promptOpen) {
+		textInputWasActive = SDL_IsTextInputActive() == SDL_TRUE;
+		SDL_StartTextInput();
+	}
+	prompt = question;
+	promptOpen = true;
+	promptSelected = !prompt.text.empty();
+	promptConfirm = false;
+	promptCursor = prompt.text.size();
+	promptMessage.clear();
+}
+
+void UI::closePrompt()
+{
+	if (promptOpen && !textInputWasActive)
+		SDL_StopTextInput();
+	promptOpen = false;
+}
+
+void UI::promptEdited()
+{
+	promptSelected = promptConfirm = false;
+	promptMessage.clear();
+}
+
+void UI::promptType(const char *typed)
+{
+	for (; *typed; typed++) {
+		if (!acceptsChar(prompt.chars, *typed))
+			continue;
+		if (promptSelected) {
+			prompt.text.clear();
+			promptCursor = 0;
+		}
+		promptEdited();
+		if (prompt.text.size() < prompt.maxLength)
+			prompt.text.insert(promptCursor++, 1, *typed);
+	}
+}
+
+bool UI::promptEnter()
+{
+	if (prompt.check && !promptConfirm) {
+		std::string message;
+		const UiPrompt::Verdict verdict = prompt.check(prompt.text, message);
+		if (verdict != UiPrompt::ACCEPT) {
+			promptEdited();
+			promptConfirm = verdict == UiPrompt::CONFIRM;
+			promptMessage = message;
+			return false;
+		}
+	}
+	// 'done' may ask the next question, so run it on a copy
+	const UiPrompt answered = prompt;
+	closePrompt();
+	return answered.done ? answered.done(answered.text) : false;
+}
+
+bool UI::promptEvent(const SDL_Event &event)
+{
+	if (event.type == SDL_TEXTINPUT) {
+		promptType(event.text.text);
+		return false;
+	}
+	if (event.type != SDL_KEYDOWN) {
+		// a second click of a double click belongs to the menu item it was opened with
+		if (event.type == SDL_MOUSEBUTTONDOWN && event.button.clicks > 1)
+			return false;
+		switch (translate(event)) {
+			case CMD_ENTER:
+			case CMD_ENTER_AUTORUN:
+				return promptEnter();
+			case CMD_BACK:
+			case CMD_CLOSE:
+				closePrompt();
+				break;
+			default:
+				break;
+		}
+		return false;
+	}
+	switch (event.key.keysym.sym) {
+		case SDLK_RETURN:
+		case SDLK_KP_ENTER:
+			// the key that opened the prompt may still be held down
+			return event.key.repeat ? false : promptEnter();
+		case SDLK_ESCAPE:
+			closePrompt();
+			break;
+		case SDLK_LEFT:
+			promptSelected = false;
+			if (promptCursor)
+				promptCursor--;
+			break;
+		case SDLK_RIGHT:
+			promptSelected = false;
+			if (promptCursor < prompt.text.size())
+				promptCursor++;
+			break;
+		case SDLK_HOME:
+			promptSelected = false;
+			promptCursor = 0;
+			break;
+		case SDLK_END:
+			promptSelected = false;
+			promptCursor = prompt.text.size();
+			break;
+		case SDLK_BACKSPACE:
+		case SDLK_DELETE:
+			if (promptSelected) {
+				prompt.text.clear();
+				promptCursor = 0;
+			} else if (event.key.keysym.sym == SDLK_DELETE) {
+				if (promptCursor < prompt.text.size())
+					prompt.text.erase(promptCursor, 1);
+			} else if (promptCursor)
+				prompt.text.erase(--promptCursor, 1);
+			promptEdited();
+			break;
+		default:
+			break;
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
+// Menu commands
+//-----------------------------------------------------------------------------
+
 bool UI::activate(bool autorun)
 {
 	UiMenu &menu = *nav.back();
@@ -905,8 +1138,19 @@ int UI::wait_events()
 		if (event.type == SDL_USEREVENT) {
 			if (event.user.code != USERCMD_MENU)
 				SDL_PushEvent(&event);
+			closePrompt();
 			clear(0, 0);
 			return 1;
+		}
+
+		if (promptOpen) {
+			if (promptEvent(event)) {
+				clear(0, 0);
+				return 1;
+			}
+			if (event.type != SDL_MOUSEMOTION)
+				render();
+			continue;
 		}
 
 		const Command cmd = translate(event);

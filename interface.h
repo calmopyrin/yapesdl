@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <functional>
 #include "archdep.h"
 
 class TED;
@@ -37,6 +38,31 @@ enum UserCommand {
 	USERCMD_SWAP_JOY = 4
 };
 
+// A question answered by typing a line of text. It is shown in place of the
+// menu until ENTER accepts or ESC cancels it. ask() returns at once, what is to
+// happen with the answer goes into 'done'.
+struct UiPrompt {
+	enum Chars { ANY, FILENAME, DECIMAL, HEX };
+	enum Verdict {
+		ACCEPT,
+		CONFIRM,	// accepted if ENTER is pressed once more
+		REFUSE
+	};
+
+	std::string title;
+	std::string subtitle;
+	std::string text;    // the suggested answer, typing replaces it
+	size_t maxLength;
+	Chars chars;         // what can be typed
+	// Optional, looks at the answer when ENTER is pressed. 'message' is shown
+	// unless the answer is accepted.
+	std::function<Verdict(const std::string &text, std::string &message)> check;
+	// Gets the accepted answer, returns true when the menu has to be left.
+	std::function<bool(const std::string &text)> done;
+
+	UiPrompt() : maxLength(40), chars(ANY) {}
+};
+
 class UI {
 
 	public:
@@ -48,6 +74,7 @@ class UI {
 
 		int enterMenu();
 		void drawMenu();
+		void ask(const UiPrompt &question);
 		int	 wait_events();
 		void setNewMachine(TED *newTed) {
 			ted8360 = newTed;
@@ -87,8 +114,9 @@ class UI {
 		void glyphtoscreen(int x, int y, const unsigned char *rows);
 		void texttoscreen(int x, int y, const std::string &text);
 		void render();
-		void renderTitle(const UiMenu &menu);
+		void renderTitle(const std::string &title, const std::string &subtitle, const std::string &help);
 		void renderRows(const UiMenu &menu);
+		void renderPrompt();
 		static std::string shortName(const std::string &name);
 
 		// menu model
@@ -113,6 +141,20 @@ class UI {
 		void populateBankMenu();
 		bool loadBank(unsigned int index);
 
+		// text prompt
+		UiPrompt prompt;
+		bool promptOpen;
+		bool promptSelected; // the suggested answer has not been touched yet
+		bool promptConfirm;  // the next ENTER accepts the answer without a check
+		bool textInputWasActive;
+		size_t promptCursor;
+		std::string promptMessage;
+		void closePrompt();
+		void promptEdited();
+		void promptType(const char *typed);
+		bool promptEnter();  // these two return true when the menu has to be left
+		bool promptEvent(const SDL_Event &event);
+
 		// input
 		Command translate(const SDL_Event &event);
 		bool execute(Command cmd); // true when the menu has to be left
@@ -120,6 +162,9 @@ class UI {
 };
 
 extern void interfaceLoop(void *arg);
-extern void snapshotSave();
+// without a name the next unused numbered one is taken
+extern bool snapshotSave(const char *fname = NULL);
+extern std::string snapshotNextName();
+extern bool snapshotLoad(const char *fname);
 
 #endif // _INTERFACE_H
