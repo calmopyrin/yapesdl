@@ -157,6 +157,83 @@ void Rvar::format(const rvar_t *rv, char *buf, unsigned int len)
 	}
 }
 
+void Rvar::formatValue(const rvar_t *rv, char *buf, unsigned int len)
+{
+	if (!len)
+		return;
+	switch (rv->type) {
+		case RVAR_TOGGLE:
+			snprintf(buf, len, "%d", get(rv) ? 1 : 0);
+			break;
+		case RVAR_HEX:
+			snprintf(buf, len, "%04X", (unsigned int) get(rv));
+			break;
+		default:
+			snprintf(buf, len, "%d", get(rv));
+			break;
+	}
+}
+
+//-----------------------------------------------------------------------------
+// RvarBatch
+//-----------------------------------------------------------------------------
+
+RvarBatch::RvarBatch(const char *messagePrefix, bool reportAdjusted_) : nrOfEntries(0),
+	prefix(messagePrefix ? messagePrefix : ""), reportAdjusted(reportAdjusted_)
+{
+}
+
+bool RvarBatch::add(rvar_t *rv, int value, const char *text)
+{
+	if (nrOfEntries >= MAX_ENTRIES) {
+		fprintf(stderr, "%sToo many settings, ignoring: %s\n", prefix, text);
+		return false;
+	}
+	Entry &e = entries[nrOfEntries++];
+	e.rv = rv;
+	e.value = value;
+	snprintf(e.text, sizeof(e.text), "%s", text);
+	return true;
+}
+
+bool RvarBatch::overriddenLater(unsigned int index) const
+{
+	for (unsigned int i = index + 1; i < nrOfEntries; i++) {
+		if (entries[i].rv == entries[index].rv)
+			return true;
+	}
+	return false;
+}
+
+bool RvarBatch::apply()
+{
+	const rvar_t *machineType = Rvar::find("EmulationLevel");
+	char current[64];
+	bool ok = true;
+
+	for (unsigned int pass = 0; pass < 2; pass++) {
+		for (unsigned int i = 0; i < nrOfEntries; i++) {
+			const Entry &e = entries[i];
+			if ((e.rv == machineType) != (pass == 0) || overriddenLater(i))
+				continue;
+
+			const int original = Rvar::get(e.rv);
+			if (!Rvar::store(e.rv, e.value)) {
+				fprintf(stderr, "%sValue not accepted: %s\n", prefix, e.text);
+				ok = false;
+				continue;
+			}
+			const int value = Rvar::get(e.rv);
+			if (value != e.value && reportAdjusted) {
+				Rvar::format(e.rv, current, sizeof(current));
+				fprintf(stderr, "%s%s: not possible here, %s is %s\n", prefix, e.text, e.rv->resourceName, current);
+			}
+			applied(e.rv, original, value);
+		}
+	}
+	return ok;
+}
+
 //-----------------------------------------------------------------------------
 // CommandLine
 //-----------------------------------------------------------------------------
@@ -180,7 +257,7 @@ static const Shortcut shortcuts[] = {
 
 static const unsigned int nrOfShortcuts = sizeof(shortcuts) / sizeof(shortcuts[0]);
 
-CommandLine::CommandLine() : nrOfEntries(0), nrOfOverrides(0), nrOfFiles(0), help(false), noConfig(false)
+CommandLine::CommandLine() : RvarBatch(NULL, true), nrOfOverrides(0), nrOfFiles(0), help(false), noConfig(false)
 {
 }
 
@@ -268,68 +345,14 @@ bool CommandLine::addSetting(const char *arg, const char *name, const char *valu
 			fprintf(stderr, "Option needs a value: %s=...\n", arg);
 		return false;
 	}
-	if (nrOfEntries >= MAX_ENTRIES) {
-		fprintf(stderr, "Too many options, ignoring: %s\n", arg);
-		return false;
-	}
-	Entry &e = entries[nrOfEntries++];
-	e.rv = rv;
-	e.value = value;
-	e.arg = arg;
-	return true;
+	return add(rv, value, arg);
 }
 
-bool CommandLine::overriddenLater(unsigned int index) const
-{
-	for (unsigned int i = index + 1; i < nrOfEntries; i++) {
-		if (entries[i].rv == entries[index].rv)
-			return true;
-	}
-	return false;
-}
-
-bool CommandLine::apply()
-{
-	// Switching machines recreates the emulated hardware, which takes the
-	// machine specific settings (REU, NTSC etc.) with it, so it comes first.
-	const rvar_t *machineType = Rvar::find("EmulationLevel");
-	bool ok = true;
-
-	for (unsigned int pass = 0; pass < 2; pass++) {
-		for (unsigned int i = 0; i < nrOfEntries; i++) {
-			const Entry &e = entries[i];
-			if ((e.rv == machineType) != (pass == 0) || overriddenLater(i))
-				continue;
-			if (!applyEntry(e))
-				ok = false;
-		}
-	}
-	return ok;
-}
-
-bool CommandLine::applyEntry(const Entry &e)
-{
-	const int original = Rvar::get(e.rv);
-	char text[64];
-
-	if (!Rvar::store(e.rv, e.value)) {
-		fprintf(stderr, "Value not accepted: %s\n", e.arg);
-		return false;
-	}
-	const int applied = Rvar::get(e.rv);
-	if (applied != e.value) {
-		Rvar::format(e.rv, text, sizeof(text));
-		fprintf(stderr, "%s: not possible here, %s is %s\n", e.arg, e.rv->resourceName, text);
-	}
-	recordOverride(e.rv, original, applied);
-	return true;
-}
-
-void CommandLine::recordOverride(rvar_t *rv, int original, int applied)
+void CommandLine::applied(rvar_t *rv, int original, int value)
 {
 	for (unsigned int i = 0; i < nrOfOverrides; i++) {
 		if (overrides[i].rv == rv) {
-			overrides[i].applied = applied;
+			overrides[i].applied = value;
 			return;
 		}
 	}
@@ -337,7 +360,7 @@ void CommandLine::recordOverride(rvar_t *rv, int original, int applied)
 		Override &o = overrides[nrOfOverrides++];
 		o.rv = rv;
 		o.original = original;
-		o.applied = applied;
+		o.applied = value;
 	}
 }
 

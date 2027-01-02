@@ -41,6 +41,11 @@ enum RvarTypes {
 	RVAR_VARIANT
 };
 
+enum RvarFlags {
+	// not written to the config file, e.g. because each machine sets its own value
+	RVAR_NOT_SAVED = 1
+};
+
 typedef struct _RVAR {
 	char menuName[32];
 	char resourceName[32];
@@ -54,6 +59,7 @@ typedef struct _RVAR {
 	// and the audio device exist; values that those read when they are created
 	// only need checking there. NULL if storing the value is enough.
 	bool (*apply)();
+	unsigned int flags;
 } rvar_t;
 extern rvar_t *settings[];
 

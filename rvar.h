@@ -20,9 +20,49 @@ public:
 	static int get(const rvar_t *rv) { return *(const int *) rv->value; }
 	// Writes the variable without applying it
 	static void put(rvar_t *rv, int value) { *(int *) rv->value = value; }
-	// Current value as text, flip lists with their label
+	// Current value as text for display, flip lists with their label
 	static void format(const rvar_t *rv, char *buf, unsigned int len);
+	// Current value as text that parse() reads back (toggles as 0/1)
+	static void formatValue(const rvar_t *rv, char *buf, unsigned int len);
 	static int compareNoCase(const char *a, const char *b);
+};
+
+// Values for several settings, applied together: the machine type first,
+// because switching machines recreates the emulated hardware and the machine
+// specific settings (REU, NTSC etc.) with it, then the rest in the order they
+// were added. When a setting is given more than once, the last value counts.
+class RvarBatch {
+public:
+	enum {
+		MAX_ENTRIES = 64
+	};
+
+	// messagePrefix starts each message; reportAdjusted also reports values
+	// that the machine changed (e.g. NTSC on a PAL only machine)
+	RvarBatch(const char *messagePrefix, bool reportAdjusted);
+	virtual ~RvarBatch() {}
+	// text is what the value came from, for messages
+	bool add(rvar_t *rv, int value, const char *text);
+	// Returns false if a value was rejected; that setting keeps its previous value
+	bool apply();
+
+protected:
+	// Called for each value applied
+	virtual void applied(rvar_t *rv, int original, int value) {}
+
+private:
+	struct Entry {
+		rvar_t *rv;
+		int value;
+		char text[64];
+	};
+
+	bool overriddenLater(unsigned int index) const;
+
+	Entry entries[MAX_ENTRIES];
+	unsigned int nrOfEntries;
+	const char *prefix;
+	bool reportAdjusted;
 };
 
 // Command line handling.
@@ -33,10 +73,9 @@ public:
 // Anything else is a file name. Options may also start with "--".
 // Parsing has no side effects: values are checked for syntax right away and
 // applied later, once the config file has been read.
-class CommandLine {
+class CommandLine : public RvarBatch {
 public:
 	enum {
-		MAX_ENTRIES = 32,
 		MAX_FILES = 2
 	};
 
@@ -47,22 +86,17 @@ public:
 	bool skipConfig() const { return noConfig; }
 	unsigned int fileCount() const { return nrOfFiles; }
 	const char *file(unsigned int i) const { return i < nrOfFiles ? files[i] : NULL; }
-	// Applies the settings: the machine type first, then the rest in command
-	// line order. When a setting is given more than once, the last one counts.
-	// Returns false if a value was rejected.
-	bool apply();
+	// apply() sets the values given (see RvarBatch)
 	// Puts back the values the settings had before apply(), except those that
 	// have been changed again since (e.g. in the menu). Used before saving the
 	// config file, so that the command line does not change it.
 	void restoreOverrides();
 	void printHelp(const char *exeName) const;
 
+protected:
+	virtual void applied(rvar_t *rv, int original, int value);
+
 private:
-	struct Entry {
-		rvar_t *rv;
-		int value;
-		const char *arg;
-	};
 	struct Override {
 		rvar_t *rv;
 		int original;
@@ -70,12 +104,7 @@ private:
 	};
 
 	bool addSetting(const char *arg, const char *name, const char *valueText);
-	bool applyEntry(const Entry &e);
-	bool overriddenLater(unsigned int index) const;
-	void recordOverride(rvar_t *rv, int original, int applied);
 
-	Entry entries[MAX_ENTRIES];
-	unsigned int nrOfEntries;
 	Override overrides[MAX_ENTRIES];
 	unsigned int nrOfOverrides;
 	const char *files[MAX_FILES];

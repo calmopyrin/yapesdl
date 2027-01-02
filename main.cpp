@@ -490,126 +490,160 @@ static void frameUpdate()
 
 /* ---------- Management of settings ---------- */
 
-//-----------------------------------------------------------------------------
-// Name: SaveSettings
-//-----------------------------------------------------------------------------
-bool SaveSettings(char *inifileName)
+// The config file has a header line and then "Name = value" lines, where the
+// names are the resource names of the settings plus a few kept elsewhere.
+
+static const char configHeader[] = "[Yape configuration file]";
+static const char configMessagePrefix[] = "Config file: ";
+
+// Cuts blanks and the end of line from both sides
+static char *trimConfigText(char *text)
 {
-	unsigned int i;
-	char tmpStr[MAX_PATH];
-	FILE *ini;
-	unsigned int rammask;
+	while (*text == ' ' || *text == '\t')
+		text++;
+	char *end = text + strlen(text);
+	while (end > text && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
+		end--;
+	*end = 0;
+	return text;
+}
 
-	if ((ini = fopen(inifileName, "wt"))) {
+// A line longer than the buffer is skipped whole, tooLong tells it
+static bool readConfigLine(FILE *f, char *line, unsigned int size, bool &tooLong)
+{
+	if (!fgets(line, size, f))
+		return false;
+	const size_t length = strlen(line);
+	tooLong = length == size - 1 && line[length - 1] != '\n' && !feof(f);
+	if (tooLong) {
+		int c;
+		do {
+			c = fgetc(f);
+		} while (c != EOF && c != '\n');
+	}
+	return true;
+}
 
-		fprintf(ini, "[Yape configuration file]\n");
-		fprintf(ini,"DisplayFrameRate = %d\n",g_FrameRate);
-		fprintf(ini,"DisplayQuickDebugInfo = %d\n",g_inDebug);
-		fprintf(ini,"50HzTimerActive = %d\n",g_50Hz);
-		fprintf(ini,"ActiveJoystick = %d\n", KEYS::activejoy);
-		rammask = ted8360->getRamMask();
-		fprintf(ini,"RamMask = %x\n",rammask);
-		fprintf(ini,"256KBRAM = %u\n",ted8360->reuSizeKb);
-		fprintf(ini,"SaveSettingsOnExit = %x\n",g_bSaveSettings);
+// Settings that are not in the rvar tables
+static bool loadOtherSetting(const char *key, char *value)
+{
+	char name[16];
 
-		for (i = 0; i<4; i++) {
-			fprintf(ini,"ROMC%dLOW = %s\n",i, ted8360->romlopath[i]);
-			fprintf(ini,"ROMC%dHIGH = %s\n",i, ted8360->romhighpath[i]);
+	for (unsigned int i = 0; i < 4; i++) {
+		snprintf(name, sizeof(name), "ROMC%uLOW", i);
+		if (!Rvar::compareNoCase(key, name)) {
+			snprintf(TED::romlopath[i], sizeof(TED::romlopath[i]), "%s", value);
+			return true;
 		}
-		ad_get_curr_dir(tmpStr);
-		fprintf(ini, "CurrentDirectory = %s\n", tmpStr);
-		fprintf(ini, "CRTEmulation = %u\n", g_bUseOverlay);
-		fprintf(ini, "WindowMultiplier = %u\n", g_iWindowMultiplier);
-		fprintf(ini, "EmulationLevel = %u\n", g_iEmulationLevel);
-		fprintf(ini, "JoystickKeysIndex = %u\n", KEYS::joystickScanCodeIndex);
-		fprintf(ini, "Vic20RamExpSize = %u\n", Vicmem::ramExpSizeKb);
-		fprintf(ini, "YM2149Frequency = %u\n", TED::ym2149Frequency);
-
-		fclose(ini);
+		snprintf(name, sizeof(name), "ROMC%uHIGH", i);
+		if (!Rvar::compareNoCase(key, name)) {
+			snprintf(TED::romhighpath[i], sizeof(TED::romhighpath[i]), "%s", value);
+			return true;
+		}
+	}
+	if (!Rvar::compareNoCase(key, "CurrentDirectory")) {
+		ad_set_curr_dir(value);
 		return true;
 	}
 	return false;
 }
 
-bool LoadSettings(char *inifileName)
+//-----------------------------------------------------------------------------
+// Name: SaveSettings
+//-----------------------------------------------------------------------------
+bool SaveSettings(char *inifileName)
 {
-	FILE *ini;
-	unsigned int rammask;
-	char keyword[256], line[256], value[256];
+	FILE *ini = fopen(inifileName, "wt");
+	char value[64];
+	char tmpStr[4096];
 
-	if ((ini = fopen(inifileName, "r"))) {
+	if (!ini)
+		return false;
 
-		fscanf(ini,"%s configuration file]\n", keyword);
-		if (strcmp(keyword, "[Yape"))
-			return false;
-
-		while(fgets(line, 255, ini)) {
-			strcpy(value, "");
-			if (sscanf(line, "%s = %[^,\n,\r]", keyword, value) ) {
-				int number = atoi(value);
-				if (!strcmp(keyword, "DisplayFrameRate")) {
-					g_FrameRate = !!atoi(value);
-					fprintf(stderr, "Display frame rate: %i\n", g_FrameRate);
-				}
-				else if (!strcmp(keyword, "DisplayQuickDebugInfo"))
-					g_inDebug = !!atoi(value);
-				else if (!strcmp(keyword, "50HzTimerActive"))
-					g_50Hz = !!atoi(value);
-				else if (!strcmp(keyword, "ActiveJoystick"))
-					KEYS::activejoy = atoi(value) & 3;
-				else if (!strcmp(keyword, "RamMask")) {
-					sscanf(value, "%04x", &rammask);
-					ted8360->setRamMask(rammask);
-				}
-				else if (!strcmp(keyword, "256KBRAM")) {
-					rammask = atoi(value);
-					if (rammask == 128 || rammask == 256 || rammask == 512) {
-						ted8360->enableREU(rammask);
-					} else
-						ted8360->enableREU(0);
-				}
-				else if (!strcmp(keyword, "SaveSettingsOnExit"))
-					g_bSaveSettings = !!atoi(value);
-				else if (!strcmp(keyword, "ROMC0LOW"))
-					strcpy(ted8360->romlopath[0], value);
-				else if (!strcmp(keyword, "ROMC1LOW"))
-					strcpy(ted8360->romlopath[1], value);
-				else if (!strcmp(keyword, "ROMC2LOW"))
-					strcpy(ted8360->romlopath[2], value);
-				else if (!strcmp(keyword, "ROMC3LOW"))
-					strcpy(ted8360->romlopath[3], value);
-				else if (!strcmp(keyword, "ROMC0HIGH"))
-					strcpy(ted8360->romhighpath[0], value);
-				else if (!strcmp(keyword, "ROMC1HIGH"))
-					strcpy(ted8360->romhighpath[1], value);
-				else if (!strcmp(keyword, "ROMC2HIGH"))
-					strcpy(ted8360->romhighpath[2], value);
-				else if (!strcmp(keyword, "ROMC3HIGH"))
-					strcpy(ted8360->romhighpath[3], value);
-				else if (!strcmp(keyword, "CurrentDirectory"))
-					ad_set_curr_dir(value);
-				else if (!strcmp(keyword, "CRTEmulation"))
-					g_bUseOverlay = !!atoi(value);
-				else if (!strcmp(keyword, "WindowMultiplier"))
-					g_iWindowMultiplier = number ? (number & 3) : 1;
-				else if (!strcmp(keyword, "EmulationLevel"))
-					g_iEmulationLevel = atoi(value);
-				else if (!strcmp(keyword, "JoystickKeysIndex"))
-					KEYS::joystickScanCodeIndex = atoi(value) % 3;
-				else if (!strcmp(keyword, "Vic20RamExpSize"))
-					Vicmem::ramExpSizeKb = atoi(value);
-				else if (!strcmp(keyword, "YM2149Frequency")) {
-					TED::ym2149Frequency = atoi(value);
-					if (g_iEmulationLevel < 2)
-						ted8360->enableYM2149();
-				}
+	fprintf(ini, "%s\n", configHeader);
+	for (rvar_t **group = settings; *group; ++group) {
+		for (const rvar_t *rv = *group; rv->type != RVAR_NULL; ++rv) {
+			if (Rvar::isSettable(rv) && !(rv->flags & RVAR_NOT_SAVED)) {
+				Rvar::formatValue(rv, value, sizeof(value));
+				fprintf(ini, "%s = %s\n", rv->resourceName, value);
 			}
 		}
-		fclose(ini);
-
-		return true;
 	}
-	return false;
+	for (unsigned int i = 0; i < 4; i++) {
+		fprintf(ini, "ROMC%uLOW = %s\n", i, TED::romlopath[i]);
+		fprintf(ini, "ROMC%uHIGH = %s\n", i, TED::romhighpath[i]);
+	}
+	ad_get_curr_dir(tmpStr);
+	fprintf(ini, "CurrentDirectory = %s\n", tmpStr);
+
+	bool ok = !ferror(ini);
+	if (fclose(ini))
+		ok = false;
+	return ok;
+}
+
+//-----------------------------------------------------------------------------
+// Name: LoadSettings
+// Settings are applied the same way as from the command line: the machine
+// type first, invalid values are reported and leave the setting as it is.
+//-----------------------------------------------------------------------------
+bool LoadSettings(char *inifileName)
+{
+	FILE *ini = fopen(inifileName, "r");
+	char line[1024];
+	char source[64];
+	bool tooLong;
+
+	if (!ini)
+		return false;
+
+	if (!readConfigLine(ini, line, sizeof(line), tooLong)) {
+		fclose(ini);
+		return false;
+	}
+	// a text editor may have put a UTF-8 byte order mark at the start
+	char *text = line;
+	if (!strncmp(text, "\xEF\xBB\xBF", 3))
+		text += 3;
+	if (Rvar::compareNoCase(trimConfigText(text), configHeader)) {
+		fclose(ini);
+		return false;
+	}
+
+	RvarBatch batch(configMessagePrefix, false);
+	while (readConfigLine(ini, line, sizeof(line), tooLong)) {
+		if (tooLong) {
+			fprintf(stderr, "%sLine too long, skipped\n", configMessagePrefix);
+			continue;
+		}
+		text = trimConfigText(line);
+		// empty lines, comments and section headers
+		if (!*text || *text == ';' || *text == '#' || *text == '[')
+			continue;
+		char *equals = strchr(text, '=');
+		if (!equals) {
+			fprintf(stderr, "%sNot a setting: %s\n", configMessagePrefix, text);
+			continue;
+		}
+		*equals = 0;
+		char *key = trimConfigText(text);
+		char *value = trimConfigText(equals + 1);
+
+		rvar_t *rv = Rvar::find(key);
+		if (rv && Rvar::isSettable(rv)) {
+			int number;
+			snprintf(source, sizeof(source), "%s = %s", key, value);
+			if (Rvar::parse(rv, value, number))
+				batch.add(rv, number, source);
+			else
+				fprintf(stderr, "%sInvalid value: %s\n", configMessagePrefix, source);
+		} else if (!loadOtherSetting(key, value)) {
+			fprintf(stderr, "%sUnknown setting: %s\n", configMessagePrefix, key);
+		}
+	}
+	fclose(ini);
+	batch.apply();
+	return true;
 }
 
 static bool saveScreenshotBMP(char* filepath, SDL_Window* SDLWindow, SDL_Renderer* SDLRenderer)
