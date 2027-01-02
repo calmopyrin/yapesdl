@@ -757,7 +757,7 @@ unsigned char Vicmem::via1read(unsigned int addr)
 	case 0x01:
 	case 0x0F:
 		//fprintf(stderr, "addr(%04X): %02X\n", addr, via[0].read(1) & (keysvic->getJoyState(0) | ~0x3C));
-		return via[0].read(1) &
+		return via[0].read(addr) &
 			(keysvic->getJoyState(0) | ~0x3C) & ((readBus() >> 6) ^ 0xFC) & (tap->IsButtonPressed() ? ~0x40 : 0xFF);
 	default:
 		return via[0].read(addr);
@@ -774,7 +774,7 @@ unsigned char Vicmem::via2read(unsigned int addr)
 			;
 	case 0x01:
 	case 0x0F:
-		return via[1].read(1) & keysvic->feedkey(via[1].prb | ~via[1].ddrb);
+		return via[1].read(addr) & keysvic->feedkey(via[1].prb | ~via[1].ddrb);
 	default:
 		return via[1].read(addr);
 	}
